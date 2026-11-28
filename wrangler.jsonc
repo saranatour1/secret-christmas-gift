@@ -4,4 +4,11 @@
   "compatibility_date": "2025-09-02",
   "compatibility_flags": ["nodejs_compat"],
   "main": "@tanstack/react-start/server-entry",
+  "routes": [
+    {
+      "pattern": "top-secret.428.lol",
+      "custom_domain": true,
+      "previews_enabled": true,
+    },
+  ],
 }
