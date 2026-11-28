@@ -256,7 +256,12 @@ const config = defineConfig({
     trailingComma: 'all',
     printWidth: 80,
     sortPackageJson: false,
-    ignorePatterns: ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'],
+    ignorePatterns: [
+      'package-lock.json',
+      'pnpm-lock.yaml',
+      'yarn.lock',
+      'convex/_generated/**',
+    ],
   },
   resolve: { tsconfigPaths: true },
   plugins: lazyPlugins(() => [
