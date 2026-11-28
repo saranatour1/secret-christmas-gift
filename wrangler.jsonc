@@ -9,7 +9,7 @@
   "preview_urls": false,
   "routes": [
     {
-      "pattern": "top-secret.428.lol",
+      "pattern": "secrets.428.lol",
       "custom_domain": true,
       "previews_enabled": true,
     },
