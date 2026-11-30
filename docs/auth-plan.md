@@ -123,6 +123,30 @@ One feature per branch and PR:
   - Previews keep Access either way.
 - **Preview data:** start each preview empty, or seed sample data?
 
+## Checked in a Claude Code cloud session
+
+On November 30, 2026, these were run in a Claude Code cloud session on the shared **Convex projects** environment, against this project's Convex dev deployment.
+
+**Works:**
+
+- **Convex login:** the environment's `CONVEX_OVERRIDE_ACCESS_TOKEN` variable reached the session automatically. With the Convex token supplied by the network proxy, `npx convex login status` and `npx convex dev --once` both worked.
+- **Reconnecting:** with `.env.local` removed, as in a brand-new session, `npx convex dev --once --configure existing --team <team-slug> --project <project-name> --dev-deployment cloud` recreated an identical `.env.local` for the same dev deployment.
+- **Live connection:** headless Chromium in the container, which is what Claude uses for testing, opened the Convex WebSocket through the network proxy in about 1 second, with no extra proxy settings.
+- **Round trip:**
+  - Claude pushed a temporary query and mutation, which wrote no data, to the dev deployment.
+  - From the browser, a query subscription returned its first result in 636 ms, and a mutation returned in 225 ms.
+  - Claude then removed the temporary functions and pushed again.
+  - Sign-in uses the same connection, so Claude can test sign-up, sign-in and sign-out end to end in the container.
+
+**Not checked yet:**
+
+- **The setup script in a fresh container.** This session was resumed, and setup scripts only run when a container is built fresh. To check it, start a new session on the environment and confirm that `node_modules` exists before installing anything.
+- **Convex Auth itself.** That needs `@convex-dev/auth`, which comes with the first implementation PR.
+- **Convex deploys from Cloudflare builds,** for previews and production. Those need the deploy keys.
+- **Passkeys.** Headless Chromium should be able to test them with a virtual authenticator, but this hasn't been tried.
+
+**Keep the token variable a placeholder.** `CONVEX_OVERRIDE_ACCESS_TOKEN` only needs to exist so the Convex CLI starts, because the proxy replaces the header with the network secret anyway. Set its value to `placeholder`. A real token there is stored in plain text, and any command in a session can read it.
+
 ## To verify while implementing
 
 - The branch variable Cloudflare's build sets (other projects on this account use `WORKERS_CI_BRANCH`), and a preview name that's valid for both Convex and Cloudflare. Branch names like `claude/...` contain `/`.
