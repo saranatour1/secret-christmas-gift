@@ -1,127 +1,180 @@
-# Plan: sign-in with Convex Auth for dev, preview and production
+# Plan: OAuth sign-in with Convex Auth for dev, preview and production
 
-Status: proposal. Nothing is implemented yet. Implementing it adds `@convex-dev/auth`, plus `@convex-dev/resend` if an email-based sign-in is chosen. Both get pinned to exact versions.
+Status: proposal. Nothing is implemented yet.
+
+- **Sign-in:** OAuth only, with GitHub and Google. Apple and Discord follow the same pattern and can be added later.
+- **Not included:** passwords and email-based sign-in, so no Resend.
+- **Package:** implementing it adds one package, `@convex-dev/auth`, pinned to an exact version.
 
 ## Goals
 
-- People sign in to the app with Convex Auth.
-- Dev, preview and production each have their own Convex deployment, with separate users, data and settings.
-- No auth secrets in the repo or in GitHub. Settings live on each Convex deployment, and deploy keys live in Cloudflare.
-- Every environment can be tested: dev by Claude inside the cloud container, previews and production by you in your browser.
+- People sign in to the app with their GitHub or Google account.
+- Dev, preview and production each have their own Convex deployment and their own OAuth apps.
+- No secrets in the repo or in GitHub. OAuth client secrets live on Convex deployments, and Convex deploy keys live in Cloudflare.
+- The setup works with Claude Code cloud sessions. See "Checked in a Claude Code cloud session" below.
 
 ## What Convex Auth gives us
 
 Checked against Convex's docs in November 2026.
 
-- **Version:** Convex Auth v2 (`@convex-dev/auth` 2.x) is the current stable release, and Convex recommends it for new projects. It's built on Convex components, which keep passwords and other sensitive data isolated.
+- **Version:** Convex Auth v2 (`@convex-dev/auth` 2.x) is the current stable release, and Convex recommends it for new projects.
+- **Providers:** it has built-in OAuth for Apple, Google, GitHub and Discord. Each provider is its own component, registered in `convex/convex.config.ts`.
 - **No signing secrets:** each deployment signs its own access tokens. `convex/auth.config.ts` only declares `convexAuthProvider()`.
-- **Frameworks:** it officially supports React single-page apps and Next.js. TanStack Start, which this app uses, isn't listed. So the plan uses the single-page-app mode: sign-in runs in the browser, and server-rendered HTML doesn't know who's signed in.
-- **Per-deployment settings:** these are environment variables on each Convex deployment:
-  - `SITE_URL`: the frontend's origin. It defaults to `http://localhost:5173`, while our dev server runs on port 3000.
-  - `RP_ID`: passkeys only.
-  - `RESEND_API_KEY` and `SENDER_EMAIL`: email-based methods only.
-  - `AUTH_<PROVIDER>_*`: OAuth only.
-- **Preview deployments** (a beta feature): with a preview deploy key, `npx convex deploy --preview-name <name>` creates a Convex deployment per branch, or reuses an existing one. Convex deletes them automatically after 5 days on the Free and Starter plans, and after 14 days on paid plans.
-- **Project defaults:** environment-variable defaults can be set per deployment type, including preview (`npx convex env default set --type preview`), and new deployments pick them up.
+- **Frameworks:** it officially supports React single-page apps and Next.js. TanStack Start, which this app uses, isn't listed. So sign-in runs in the browser, and server-rendered HTML doesn't know who's signed in.
+
+## How an OAuth sign-in travels
+
+1. On the app (for example `https://secrets.428.lol`), the person clicks "Continue with GitHub". The app calls the Convex function `startSignInWithGithub` and passes its own origin as the place to come back to.
+2. The browser goes to GitHub, and the person approves.
+3. GitHub sends the browser to the **callback URL**, which lives on the Convex deployment, not on your domain: `https://<deployment>.convex.site/oauth/github/callback`.
+4. Convex checks that the return address is in its allowed list, then sends the browser back to the **app**.
+5. The app calls `completeSignInWithGithub`, and the person is signed in.
+
+So every environment needs two addresses set correctly.
+
+| Address                                         | What it is                                                   | Where you set it                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| **Callback URL** (also called the redirect URI) | `https://<deployment>.convex.site/oauth/<provider>/callback` | In the GitHub or Google app settings                                                          |
+| **App URL** (the "main app" address)            | The frontend's origin, such as `https://secrets.428.lol`     | In GitHub's "Homepage URL", Google's "Authorized JavaScript origins", and Convex's `SITE_URL` |
+
+- `<deployment>` is the Convex deployment's name. To print the exact base address, run `npx convex env get CONVEX_SITE_URL`. Add `--prod` for production, or `--deployment <ref>` for another deployment.
+- `/oauth/<provider>` is set by `httpPrefix` in `convex/convex.config.ts`, for example `/oauth/github` and `/oauth/google`.
+- `SITE_URL` is used in `convex/auth.ts` as `allowedRedirectOrigins`. Convex only sends people back to origins in that list, which must be exact, with no wildcards.
 
 ## The three environments
 
-|                   | Dev                                                 | Preview                                        | Production                    |
-| ----------------- | --------------------------------------------------- | ---------------------------------------------- | ----------------------------- |
-| Frontend          | `http://localhost:3000`, inside the cloud container | `https://<preview-name>.secrets.428.lol`       | `https://secrets.428.lol`     |
-| Convex deployment | your personal dev deployment                        | `preview/<preview-name>`, created by the build | the production deployment     |
-| Who tests         | Claude, with a headless browser and screenshots     | you                                            | you                           |
-| Cloudflare Access | not involved                                        | yes                                            | yes, unless decided otherwise |
-| Data              | dev data                                            | starts empty, optionally seeded                | real users                    |
+|                        | Dev                                                     | Preview (staging)                                       | Production                                    |
+| ---------------------- | ------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------- |
+| App URL                | `http://localhost:3000`, inside the cloud container     | `https://staging.secrets.428.lol`                       | `https://secrets.428.lol`                     |
+| Convex deployment      | your personal dev deployment                            | one shared staging deployment                           | the production deployment                     |
+| OAuth apps             | optional, only for running the app on your own computer | "Secret Christmas Gift (staging)" for GitHub and Google | "Secret Christmas Gift" for GitHub and Google |
+| Who tests real sign-in | nobody, see below                                       | you                                                     | you                                           |
+| Cloudflare Access      | not involved                                            | yes                                                     | yes, unless decided otherwise                 |
 
-## Sign-in method
+### Why previews share one staging setup
 
-Start with **username + password**. It works the same in all three environments:
+The callback URL depends on the Convex deployment, so it has to be fixed before it can be registered:
 
-- It needs no `SITE_URL`, no email provider, no OAuth apps and no per-branch settings.
-- Claude can test sign-up, sign-in and sign-out from start to finish in the cloud container.
-- Rate limiting and typed errors are built in.
+- A GitHub OAuth app accepts exactly one callback URL.
+- Google accepts a list, but every entry has to be added by hand.
+- Per-branch Convex preview deployments get a new `convex.site` address for every branch, which can't be registered in advance.
 
-The trade-off is that there's no self-service password reset, because there's no email. Someone who forgets their password needs an admin reset. That's acceptable for a small private app.
+So previews use one long-lived staging Convex deployment and one fixed app URL:
 
-Other methods we can add later, and what each needs per environment:
+- Every push to a branch other than `master` deploys to the Cloudflare preview named `staging`, with `npx wrangler preview --name staging`, served at `https://staging.secrets.428.lol`.
+- That preview's backend is the staging Convex deployment.
+- The callback URL and app URL never change, so the staging OAuth apps are registered once.
 
-- **Passkeys:**
-  - With `RP_ID=secrets.428.lol`, passkeys work on production and on every preview subdomain.
-  - Each preview still needs its own `SITE_URL`, because the passkey check compares exact origins.
-  - Passkeys made in dev, which are tied to `localhost`, never work anywhere else. That's fine, since dev has separate users anyway.
-- **Email + password, or magic link:**
-  - Needs a Resend account, a verified sending domain such as `428.lol`, and `RESEND_API_KEY` and `SENDER_EMAIL` on each deployment. Set those once as project defaults per deployment type.
-  - Each environment also needs a `SITE_URL` for the links in the emails.
-  - Claude can't read an inbox, so you test email flows on previews.
-- **OAuth (Google, GitHub, Apple, Discord):**
-  - The callback address lives on each Convex deployment's `convex.site` host, so every deployment needs its own registered callback.
-  - Previews get a new host for every branch, so OAuth isn't practical there. Use it in production, with a separate OAuth app for dev.
+The trade-off is that one branch is on staging at a time: the last push wins. That's fine when working on one branch at a time.
+
+The alternative is a per-branch preview at `https://<branch>.secrets.428.lol`, all sharing the staging backend. Then the build script has to add each branch's origin to an allowed-origins variable on the staging deployment. That allows parallel previews, but every branch shares staging's data and schema.
+
+## Setting up the OAuth apps
+
+Repeat these steps for each environment that needs real sign-in: staging and production. Use separate OAuth apps per environment, so production's secrets are never used anywhere else.
+
+### GitHub
+
+1. Go to GitHub → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**.
+2. Fill in:
+   - **Application name:** `Secret Christmas Gift`, or `Secret Christmas Gift (staging)`.
+   - **Homepage URL:** the app URL, `https://secrets.428.lol` or `https://staging.secrets.428.lol`.
+   - **Authorization callback URL:** the callback URL, `https://<deployment>.convex.site/oauth/github/callback`, using the production or staging deployment.
+3. Choose **Register application**, then **Generate a new client secret**.
+4. Copy the **Client ID** and **Client secret** straight into the Convex dashboard. See "Setting the values in Convex" below.
+
+### Google
+
+1. In Google Cloud Console → **APIs & Services**, set up the **OAuth consent screen** first, if the project doesn't have one yet.
+2. Go to **Credentials** → **Create credentials** → **OAuth client ID** → **Web application**.
+3. Fill in:
+   - **Authorized JavaScript origins:** the app URL, `https://secrets.428.lol` or `https://staging.secrets.428.lol`.
+   - **Authorized redirect URIs:** the callback URL, `https://<deployment>.convex.site/oauth/google/callback`.
+4. Choose **Create**, then copy the **Client ID** and **Client secret** straight into the Convex dashboard.
+
+### Setting the values in Convex
+
+In the Convex dashboard, open the deployment (production or staging) → **Settings** → **Environment Variables**, and add:
+
+- `AUTH_GITHUB_CLIENT_ID` and `AUTH_GITHUB_CLIENT_SECRET`
+- `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`
+- `SITE_URL`: the app URL. That's `https://secrets.428.lol` for production, or `https://staging.secrets.428.lol` for staging.
+
+Paste the secrets only into the Convex dashboard. Never paste them into chat, GitHub or the repo. Claude can set non-secret values such as `SITE_URL` from the cloud session with `npx convex env set`.
 
 ## How each environment works
 
-### Dev
+### Dev, in the cloud container
 
-- Uses the personal dev deployment that already exists.
-- Set `SITE_URL=http://localhost:3000` on it. It's only needed by methods that use `SITE_URL`, but it's harmless to set now.
-- Claude runs `pnpm exec convex dev` and the app's dev server in the cloud session, tests sign-in with a headless browser, and sends you screenshots.
-- You can't open the container's dev server in your own browser, so you review on previews.
+- The app runs at `http://localhost:3000` inside the container, against your personal dev deployment, with `SITE_URL=http://localhost:3000`.
+- A real OAuth sign-in can't be completed there. It needs your actual GitHub or Google login, and you can't open the container's `localhost` from your browser.
+- Claude tests everything around it:
+  - The signed-out screens.
+  - That "Continue with GitHub" sends the browser to GitHub with the right callback URL.
+  - The backend logic, with Convex Auth's `convex-test` helpers (`registerGithubOauth`). That needs `convex-test` as a dev dependency, which would be asked about first.
+- A dev OAuth app is only needed if you run the app on your own computer. Its homepage would be `http://localhost:3000`, and its callback would be the dev deployment's `convex.site` callback.
 
-### Preview
+### Preview (staging)
 
-- Each branch builds on Cloudflare, gets a Convex preview deployment named after the branch, and is served at `https://<preview-name>.secrets.428.lol`.
-- A build script in the repo, such as `scripts/cloudflare-build.sh`, runs `npx convex deploy` with the right key:
-  - On `master`, the production deploy key.
-  - On other branches, the preview deploy key and `--preview-name <preview-name>`.
-  - Either way, `--cmd "pnpm run build" --cmd-url-env-var-name VITE_CONVEX_URL`, so the frontend is built against the matching Convex deployment.
-- Cloudflare's build settings change as follows:
-  - Build command: `bash scripts/cloudflare-build.sh`
-  - Deploy command: `npx wrangler deploy` (production)
-  - Preview builds: on, with the preview command `npx wrangler preview`
-  - Two encrypted build variables: `CONVEX_PROD_DEPLOY_KEY` and `CONVEX_PREVIEW_DEPLOY_KEY`
-- Settings shared by every preview are set as project defaults for the preview type. If a method needs it, a per-branch `SITE_URL` is set by the build script.
-- A `--preview-run` seed function can create sample data when a preview deployment is first created.
-- Cloudflare Access stays in front of previews.
+- Created once:
+  - A long-lived cloud deployment in the Convex project, for example with `npx convex deployment create`.
+  - A deploy key scoped to it, from `npx convex deployment token create`.
+  - The staging OAuth apps described above.
+- Each push to a non-`master` branch runs, in Cloudflare's build:
+  - `npx convex deploy` with the staging key and `--cmd "pnpm run build" --cmd-url-env-var-name VITE_CONVEX_URL`,
+  - then `npx wrangler preview --name staging`.
+- You test real sign-in at `https://staging.secrets.428.lol`, after passing Cloudflare Access.
 
 ### Production
 
-- The production Convex deployment is created by the first `npx convex deploy` with the production key.
-- Set `SITE_URL=https://secrets.428.lol` once with `npx convex env set --prod`, along with any method-specific settings.
-- The build on `master` runs `npx convex deploy` with the production key, then `npx wrangler deploy`.
+- The production Convex deployment is created by the first `npx convex deploy` with the production key. Its callback URL is known only after that, so register the production OAuth apps once it exists.
+- Each push to `master` runs `npx convex deploy` with the production key, then `npx wrangler deploy`.
+- The OAuth callback lives on `convex.site`, which Cloudflare Access doesn't cover. So Access never blocks the callback, and people still pass Access before reaching the app.
+
+## Cloudflare build changes
+
+- **A build script** in the repo, `scripts/cloudflare-build.sh`, picks the key by branch:
+  - On `master`: `CONVEX_PROD_DEPLOY_KEY`.
+  - On other branches: `CONVEX_STAGING_DEPLOY_KEY`.
+  - Either way it then runs `npx convex deploy ... --cmd "pnpm run build" --cmd-url-env-var-name VITE_CONVEX_URL`.
+- **Cloudflare settings:**
+  - Build command: `bash scripts/cloudflare-build.sh`
+  - Deploy command: `npx wrangler deploy`
+  - Preview builds: on, with the preview command `npx wrangler preview --name staging`
+- **Encrypted build variables in Cloudflare:** `CONVEX_PROD_DEPLOY_KEY` and `CONVEX_STAGING_DEPLOY_KEY`.
 
 ## Implementation, split into PRs
 
-One feature per branch and PR:
-
-1. **Convex Auth in dev:**
+1. **Convex Auth with GitHub and Google:**
    - Add `@convex-dev/auth`, pinned.
-   - Register the core and the username and password components in `convex/convex.config.ts`.
-   - Add `convex/auth.config.ts` and `convex/auth.ts`.
-   - Add a `users` table in `convex/schema.ts` and a `createUser` callback in `convex/users.ts`.
-   - In the app, create the Convex client in the browser only, wrap the root route (`src/routes/__root.tsx`) in `ConvexAuthProvider`, and add sign-up, sign-in and sign-out screens. Signed-in content renders on the client.
-   - Test sign-up, sign-in and sign-out with a headless browser in the container.
-2. **Convex deploys from Cloudflare builds:**
-   - Add `scripts/cloudflare-build.sh` and the preview seed function.
+   - Register the core and the GitHub and Google components in `convex/convex.config.ts`, with `httpPrefix` `/oauth/github` and `/oauth/google`.
+   - Add `convex/auth.config.ts` and `convex/auth.ts` (with `setupGithub`, `setupGoogle` and `allowedRedirectOrigins: [SITE_URL]`).
+   - Add a `users` table in `convex/schema.ts`, and `createUser` callbacks in `convex/users.ts`.
+   - In the app, create the Convex client in the browser only, wrap the root route (`src/routes/__root.tsx`) in `ConvexAuthProvider`, and add "Continue with GitHub", "Continue with Google" and sign-out.
+   - Test as far as the container allows.
+2. **Staging and production deploys from Cloudflare builds:**
+   - Create the staging deployment and its key.
+   - Add `scripts/cloudflare-build.sh`.
    - Update Cloudflare's build settings.
    - The first production deploy creates the production Convex deployment.
-3. **More sign-in methods (optional):** passkeys, email or OAuth, following the per-environment notes above.
+3. **Register the OAuth apps** for staging and production, and set their values in Convex. Then you test sign-in on staging, then on production.
 
 ## What only you can do
 
-- **Generate Convex deploy keys** in the Convex dashboard, under Project Settings: a production deploy key and a preview deploy key.
-- **Store the keys in Cloudflare** as encrypted build variables named `CONVEX_PROD_DEPLOY_KEY` and `CONVEX_PREVIEW_DEPLOY_KEY`. Don't paste them into chat, GitHub or the repo.
+- **Create the OAuth apps** on GitHub and Google, for staging and production.
+- **Paste the client IDs and secrets** into each Convex deployment's environment variables in the Convex dashboard.
+- **Store the Convex deploy keys** for production and staging as encrypted Cloudflare build variables.
 - **Turn on preview builds** in the Worker under **Settings** → **Build** → **Branch control**.
 - **Make the decisions** below.
-- **For email sign-in only:** set up Resend and a verified domain, then set `RESEND_API_KEY` on each deployment with `npx convex env set RESEND_API_KEY` (it asks for the value), or as a project default.
 
 ## Decisions needed
 
-- **Sign-in method:** username + password to start?
+- **Providers:** GitHub and Google, or only one of them?
+- **Previews:** one fixed staging preview (recommended), or per-branch previews sharing the staging backend?
 - **Cloudflare Access on production:**
-  - Today only members of your Cloudflare account can reach the app, so Convex Auth would only tell those people apart.
+  - Today only members of your Cloudflare account can reach the app.
   - If anyone else should sign in, such as gift recipients, production needs Access removed or a policy that admits them.
-  - Previews keep Access either way.
-- **Preview data:** start each preview empty, or seed sample data?
+  - Staging keeps Access either way.
 
 ## Checked in a Claude Code cloud session
 
@@ -136,23 +189,24 @@ On November 30, 2026, these were run in a Claude Code cloud session on the share
   - Claude pushed a temporary query and mutation, which wrote no data, to the dev deployment.
   - From the browser, a query subscription returned its first result in 636 ms, and a mutation returned in 225 ms.
   - Claude then removed the temporary functions and pushed again.
-  - Sign-in uses the same connection, so Claude can test sign-up, sign-in and sign-out end to end in the container.
+  - The sign-in functions use the same connection.
 
 **Not checked yet:**
 
-- **The setup script in a fresh container.** This session was resumed, and setup scripts only run when a container is built fresh. To check it, start a new session on the environment and confirm that `node_modules` exists before installing anything.
-- **Convex Auth itself.** That needs `@convex-dev/auth`, which comes with the first implementation PR.
-- **Convex deploys from Cloudflare builds,** for previews and production. Those need the deploy keys.
-- **Passkeys.** Headless Chromium should be able to test them with a virtual authenticator, but this hasn't been tried.
+- **The setup script in a fresh container.** This session was resumed, and setup scripts only run when a container is built fresh.
+- **Convex Auth itself.** That comes with the first implementation PR.
+- **A complete OAuth sign-in.** It can't happen in the container. You check it on staging.
+- **Convex deploys from Cloudflare builds,** which need the deploy keys.
 
 **Keep the token variable a placeholder.** `CONVEX_OVERRIDE_ACCESS_TOKEN` only needs to exist so the Convex CLI starts, because the proxy replaces the header with the network secret anyway. Set its value to `placeholder`. A real token there is stored in plain text, and any command in a session can read it.
 
 ## To verify while implementing
 
-- The branch variable Cloudflare's build sets (other projects on this account use `WORKERS_CI_BRANCH`), and a preview name that's valid for both Convex and Cloudflare. Branch names like `claude/...` contain `/`.
-- Whether a preview deploy key can run `npx convex env set ... --deployment preview/<name>` for a per-branch `SITE_URL`.
+- That `npx wrangler preview --name staging` works as Cloudflare's preview command, and that `https://staging.secrets.428.lol` is covered by the existing Access app (`*.secrets.428.lol`).
+- How to create the long-lived staging deployment and its scoped key with `npx convex deployment create` and `npx convex deployment token create`, and that `npx convex deploy` targets it with that key.
 - That `ConvexAuthProvider` and the Convex client work in TanStack Start when created only in the browser, with no errors during server rendering on Cloudflare Workers.
 
 ## Out of scope
 
-- Server-side sign-in state, where server-rendered pages know the user. Convex Auth doesn't support TanStack Start for that today. Revisit if it does.
+- Passwords, magic links and email (Resend).
+- Server-side sign-in state, where server-rendered pages know the user. Convex Auth doesn't support TanStack Start for that today.
