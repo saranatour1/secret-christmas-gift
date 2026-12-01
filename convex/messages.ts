@@ -1,5 +1,6 @@
-// The hidden sayings. Each one is as likely to come up as each image in
-// ./images, so add or remove lines freely.
+// The hidden sayings. Each one is a card in every visitor's deck, alongside
+// the images in the `images` table, so add or remove lines freely. Visitors
+// get new lines at random places among the gifts they haven't seen yet.
 export const messages: Array<string> = [
   "You're doing great. Really, you are.",
   "You're doing better than you think.",

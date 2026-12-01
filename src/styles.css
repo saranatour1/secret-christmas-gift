@@ -30,6 +30,16 @@ body {
   color: var(--color-snow);
 }
 
+/* The page's colors. An image gift swaps in colors from its picture. */
+.gift-page {
+  --page: var(--color-pine);
+  --card: var(--color-cream);
+  --ink: var(--color-ink);
+  --accent: var(--color-berry);
+  background-color: var(--page);
+  transition: background-color 800ms ease;
+}
+
 /* Two layers of snow drifting down at different speeds. Each layer moves by
    exactly one tile, so the loop is seamless. */
 .snowfall {
@@ -38,7 +48,7 @@ body {
   overflow: hidden;
   background-image: radial-gradient(
     ellipse at 50% 110%,
-    rgb(237 195 91 / 0.14),
+    var(--glow, rgb(237 195 91 / 0.14)),
     transparent 60%
   );
 }

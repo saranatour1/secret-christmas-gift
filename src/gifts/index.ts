@@ -1,34 +1,42 @@
-import { messages } from './messages'
+import { ConvexHttpClient } from 'convex/browser'
+import type { FunctionReturnType } from 'convex/server'
 
-export type Gift =
-  | { kind: 'image'; src: string; alt: string }
-  | { kind: 'message'; text: string }
+import { api } from '../../convex/_generated/api'
+import { messages } from '../../convex/messages'
 
-// Every image in ./images is a possible gift: drop a file in and it joins the
-// pool on the next build. The file name is its alt text, so `cozy-mug.jpg` is
-// described as "cozy mug".
-const imageUrls = import.meta.glob<string>(
-  './images/*.{png,PNG,jpg,JPG,jpeg,JPEG,webp,WEBP,gif,GIF,avif,AVIF}',
-  { eager: true, import: 'default' },
-)
+export type Gift = FunctionReturnType<typeof api.gifts.openNext>
 
-const gifts: Array<Gift> = [
-  ...Object.entries(imageUrls).map(([path, src]) => ({
-    kind: 'image' as const,
-    src,
-    alt: altFromPath(path),
-  })),
-  ...messages.map((text) => ({ kind: 'message' as const, text })),
-]
+const VISITOR_KEY = 'secret-gift-visitor'
 
-export function pickGift(): Gift {
-  return gifts[Math.floor(Math.random() * gifts.length)]
+/** Takes the next gift from this visitor's own deck, kept in Convex. */
+export async function openGift(): Promise<Gift> {
+  const url = import.meta.env.VITE_CONVEX_URL as string | undefined
+  if (!url) return randomMessage()
+  try {
+    return await new ConvexHttpClient(url).mutation(api.gifts.openNext, {
+      visitorId: visitorId(),
+    })
+  } catch {
+    return randomMessage()
+  }
 }
 
-function altFromPath(path: string) {
-  const fileName = path.slice(path.lastIndexOf('/') + 1)
-  return fileName
-    .replace(/\.[^.]+$/, '')
-    .replace(/[-_]+/g, ' ')
-    .trim()
+/** When Convex can't be reached, a random saying, so nobody leaves empty-handed. */
+function randomMessage(): Gift {
+  const text = messages[Math.floor(Math.random() * messages.length)]
+  return { kind: 'message', text }
+}
+
+/** A random ID kept in this browser, so the visitor keeps their own deck. */
+function visitorId() {
+  try {
+    const saved = localStorage.getItem(VISITOR_KEY)
+    if (saved) return saved
+    const id = crypto.randomUUID()
+    localStorage.setItem(VISITOR_KEY, id)
+    return id
+  } catch {
+    // Storage is blocked: a fresh deck, so a random gift.
+    return crypto.randomUUID()
+  }
 }

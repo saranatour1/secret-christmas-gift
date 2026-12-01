@@ -11,6 +11,7 @@ declare module 'react' {
       > & {
         src: string
         alt: string
+        crossOrigin?: 'anonymous'
         idle?: ParallaxIdle
         trigger?: ParallaxTrigger
       }
