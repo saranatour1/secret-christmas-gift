@@ -1,3 +1,6 @@
+/** The longest note a visitor can write for someone else. */
+export const NOTE_MAX_LENGTH = 280
+
 // The hidden sayings. Each one is a card in every visitor's deck, alongside
 // the images in the `images` table, so add or remove lines freely. Visitors
 // get new lines at random places among the gifts they haven't seen yet.

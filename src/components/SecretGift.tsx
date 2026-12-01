@@ -4,6 +4,7 @@ import type { AnimationEvent, CSSProperties } from 'react'
 import { openGift } from '../gifts'
 import type { Gift } from '../gifts'
 import { loadParallax } from '../gifts/parallax'
+import { NoteForm } from './NoteForm'
 import { themeFromImage } from '../gifts/theme'
 import type { Theme } from '../gifts/theme'
 
@@ -60,16 +61,19 @@ export function SecretGift() {
       style={themeStyle(theme)}
     >
       {state.phase === 'open' ? (
-        <div
-          ref={revealRef}
-          tabIndex={-1}
-          className="gift-reveal w-full max-w-lg rounded-3xl bg-(--card) p-6 text-(--ink) shadow-2xl outline-none sm:p-10"
-        >
-          <p className="text-sm font-semibold tracking-widest text-(--accent) uppercase">
-            Your secret gift
-          </p>
-          <Reveal opened={state.opened} />
-        </div>
+        <>
+          <div
+            ref={revealRef}
+            tabIndex={-1}
+            className="gift-reveal w-full max-w-lg rounded-3xl bg-(--card) p-6 text-(--ink) shadow-2xl outline-none sm:p-10"
+          >
+            <p className="text-sm font-semibold tracking-widest text-(--accent) uppercase">
+              Your secret gift
+            </p>
+            <Reveal opened={state.opened} />
+          </div>
+          <NoteForm />
+        </>
       ) : (
         <>
           <h1 className="text-4xl font-bold tracking-tight text-balance sm:text-5xl">
@@ -100,10 +104,20 @@ export function SecretGift() {
 function Reveal({ opened }: { opened: Opened }) {
   const { gift, aspectRatio, parallax } = opened
   if (gift.kind === 'message') {
+    // Long notes get a smaller size, so they still fit the card.
+    const size =
+      gift.text.length > 120 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
     return (
-      <p className="mt-6 text-3xl leading-snug font-semibold text-balance sm:text-4xl">
-        {gift.text}
-      </p>
+      <>
+        <p className={`mt-6 leading-snug font-semibold text-balance ${size}`}>
+          {gift.text}
+        </p>
+        {gift.fromVisitor && (
+          <p className="mt-4 text-sm text-(--ink)/75">
+            Written by someone who was here before you.
+          </p>
+        )}
+      </>
     )
   }
   // crossOrigin lets the page read the picture's pixels, for its colors and
