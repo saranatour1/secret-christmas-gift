@@ -61,14 +61,17 @@ export const openNext = mutation({
     const usage = usageToday(deck, timeZone)
     if (usage.opened >= GIFTS_PER_DAY) return { kind: 'limit' as const }
 
-    // The sayings in messages.ts are the first notes, so there's always one.
+    // The sayings in messages.ts join the notes the first time a gift is
+    // opened, so there's always something to give.
     let notes = await ctx.db.query('notes').collect()
-    if (notes.length === 0) {
+    if (!notes.some((n) => n.visitorId === undefined)) {
       for (const text of messages) {
         await ctx.db.insert('notes', { text, views: 0, score: 0 })
       }
       notes = await ctx.db.query('notes').collect()
     }
+    // Nobody gets a note they wrote themselves.
+    notes = notes.filter((n) => n.visitorId !== visitorId)
 
     const dealt = deal(
       { upcoming: deck?.upcoming ?? [], seen: deck?.seen ?? [] },
@@ -103,7 +106,7 @@ export const openNext = mutation({
 })
 
 /**
- * Adds an anonymous note to the pool. Nothing about the writer is stored with
+ * Adds an anonymous note to every other visitor's pool. Nobody sees who wrote
  * it. Counts toward the visitor's daily limit for notes.
  */
 export const writeNote = mutation({
@@ -134,7 +137,7 @@ export const writeNote = mutation({
       return { ok: false as const, reason: 'too-long' as const, notesLeft }
     }
 
-    await ctx.db.insert('notes', { text: note, views: 0, score: 0 })
+    await ctx.db.insert('notes', { text: note, views: 0, score: 0, visitorId })
     await saveDeck(ctx, deck, visitorId, timeZone, {
       day: usage.day,
       opened: usage.opened,

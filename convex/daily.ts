@@ -3,7 +3,7 @@ export const GIFTS_PER_DAY = 3
 /** Notes each visitor can send per day. */
 export const NOTES_PER_DAY = 3
 /** The longest note, in characters. */
-export const NOTE_MAX_LENGTH = 200
+export const NOTE_MAX_LENGTH = 280
 
 /** What a visitor has used today, in their own time zone. */
 export type Usage = { day: string; opened: number; sent: number }

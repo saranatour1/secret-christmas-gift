@@ -18,15 +18,18 @@ export default defineSchema({
     storageId: v.id('_storage'),
     alt: v.string(),
   }),
-  // Anonymous notes: nothing about who wrote one is shown or kept. The
-  // sayings in messages.ts are the first notes.
+  // Kind notes. Nobody sees who wrote one. The sayings in messages.ts are
+  // notes too. Delete one from the dashboard to take it out.
   notes: defineTable({
     text: v.string(),
     /** How many times the note has been opened, by anyone. */
     views: v.optional(v.number()),
     /** Upvotes minus downvotes. */
     score: v.optional(v.number()),
-    /** Only on notes written while testing on dev, before notes were anonymous. */
+    /**
+     * The writer's random browser ID, so they never get their own note. It's
+     * never shown. The sayings have none.
+     */
     visitorId: v.optional(v.string()),
   }),
   // Each visitor's own state: their shuffled deck of notes, today's counts
