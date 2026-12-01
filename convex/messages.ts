@@ -1,6 +1,6 @@
-// The hidden sayings. Each one is a card in every visitor's deck, alongside
-// the images in the `images` table, so add or remove lines freely. Visitors
-// get new lines at random places among the gifts they haven't seen yet.
+// The first notes. When there are no notes yet, opening a gift adds these to
+// the pool, alongside the notes visitors write. Without Convex, the app shows
+// one of these at random.
 export const messages: Array<string> = [
   "You're doing great. Really, you are.",
   "You're doing better than you think.",
