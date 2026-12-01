@@ -1,14 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { SecretGift } from '../components/SecretGift'
+
 export const Route = createFileRoute('/')({ component: Home })
 
 function Home() {
   return (
-    <div className="p-8">
-      <h1 className="text-4xl font-bold">Welcome to TanStack Start</h1>
-      <p className="mt-4 text-lg">
-        Edit <code>src/routes/index.tsx</code> to get started.
-      </p>
-    </div>
+    <main className="snowfall flex min-h-screen flex-col items-center justify-center px-4 py-16 text-center">
+      <SecretGift />
+    </main>
   )
 }
