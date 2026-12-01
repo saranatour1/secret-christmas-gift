@@ -10,15 +10,25 @@ const VISITOR_KEY = 'secret-gift-visitor'
 
 /** Takes the next gift from this visitor's own deck, kept in Convex. */
 export async function openGift(): Promise<Gift> {
-  const url = import.meta.env.VITE_CONVEX_URL as string | undefined
-  if (!url) return randomMessage()
+  const client = convex()
+  if (!client) return randomMessage()
   try {
-    return await new ConvexHttpClient(url).mutation(api.gifts.openNext, {
-      visitorId: visitorId(),
-    })
+    return await client.mutation(api.gifts.openNext, { visitorId: visitorId() })
   } catch {
     return randomMessage()
   }
+}
+
+/** Saves a note for other visitors to open. Throws if it can't be sent. */
+export async function sendNote(text: string) {
+  const client = convex()
+  if (!client) throw new Error('Convex is not configured')
+  await client.mutation(api.gifts.submitNote, { visitorId: visitorId(), text })
+}
+
+function convex() {
+  const url = import.meta.env.VITE_CONVEX_URL as string | undefined
+  return url ? new ConvexHttpClient(url) : undefined
 }
 
 /** When Convex can't be reached, a random saying, so nobody leaves empty-handed. */
