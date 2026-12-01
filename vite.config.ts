@@ -1,5 +1,5 @@
 // vp migrate: merged .oxlintrc.json (25f39657e8e0509b0a576e70a6f642f9).
-import { defineConfig, lazyPlugins } from 'vite-plus'
+import { defaultClientConditions, defineConfig, lazyPlugins } from 'vite-plus'
 import { devtools } from '@tanstack/devtools-vite'
 
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
@@ -264,6 +264,19 @@ const config = defineConfig({
     ],
   },
   resolve: { tsconfigPaths: true },
+  environments: {
+    client: {
+      resolve: {
+        // Use ONNX Runtime's build that loads its .wasm from a URL instead of
+        // bundling it. The .wasm is too big for Cloudflare: see
+        // src/gifts/parallax.ts.
+        conditions: [
+          'onnxruntime-web-use-extern-wasm',
+          ...defaultClientConditions,
+        ],
+      },
+    },
+  },
   plugins: lazyPlugins(() => [
     devtools(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),
