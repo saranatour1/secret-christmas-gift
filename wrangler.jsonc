@@ -14,4 +14,7 @@
       "previews_enabled": true,
     },
   ],
+  // Required by `wrangler preview`, which Cloudflare runs for branch builds.
+  // Empty means previews use the same settings as above.
+  "previews": {},
 }
