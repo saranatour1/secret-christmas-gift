@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
+import { vReportReason } from './moderation'
 import { vNoteStatus, vReason } from './verdict'
 
 /**
@@ -62,8 +63,15 @@ export default defineSchema({
      * the Convex dashboard (see review.ts). Unset while only the AI has.
      */
     reviewedAt: v.optional(v.number()),
+    /**
+     * How many visitors have reported the note since a person last decided
+     * on it, and why. A note with any is in the review queue (see review.ts).
+     */
+    reports: v.optional(v.number()),
+    reportReasons: v.optional(v.array(vReportReason)),
   })
     .index('by_status', ['status'])
+    .index('by_reports', ['reports'])
     .index('by_rand', ['rand'])
     .index('by_writer', ['visitorId']),
   // Each visitor's own state: the notes they've had lately, and their votes.
@@ -75,6 +83,8 @@ export default defineSchema({
     recent: v.optional(v.array(v.id('notes'))),
     /** This visitor's votes: 1 up, -1 down. */
     votes: v.optional(v.record(v.id('notes'), v.number())),
+    /** Notes this visitor reported, which they never get again. */
+    reported: v.optional(v.array(v.id('notes'))),
     // From before decks kept only recent notes, when they held every card
     // still to come and every card seen this round. Cleared on next use.
     upcoming: v.optional(v.array(deckEntry)),

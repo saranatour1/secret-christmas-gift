@@ -149,6 +149,14 @@ body {
   color: #fff;
 }
 
+/* For a row of small choices, like the reasons to report a note. */
+.btn-small {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+
 .btn:focus-visible,
 .present:focus-visible,
 .field:focus-visible {

@@ -14,7 +14,7 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  * Per session (keyed on the visitor, see users.ts):
  * - `draw_session`: gifts opened, GIFTS_PER_DAY a day.
  * - `submit_session`: notes sent, NOTES_PER_DAY a day.
- * - `report_session`: notes reported, 5 a day. Used by reporting, later.
+ * - `report_session`: notes reported, 5 a day (see gifts.ts `report`).
  *
  * Those two daily ones are fixed windows of a day that start at the visitor's
  * local midnight, so they reset then; their config is built per call by

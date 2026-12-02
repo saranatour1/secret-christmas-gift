@@ -7,7 +7,7 @@ import { NOTE_MAX_LENGTH } from './daily'
 import { choose } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
-import { dealableFor, hasLink } from './moderation'
+import { dealableFor, hasLink, vReportReason } from './moderation'
 import { comfortFor, submitNote } from './noteCheck'
 import { signalsDistress } from './distress'
 import { visitorOf } from './users'
@@ -83,7 +83,12 @@ export const openNext = mutation({
     const deck = await deckOf(ctx, visitorId)
     let picked: ReturnType<typeof choose<Doc<'notes'>>>
     for (let i = 0; i < TRIES && !picked; i++) {
-      const sample = dealableFor(await sampleNotes(ctx), visitorId, deck?.votes)
+      const sample = dealableFor(
+        await sampleNotes(ctx),
+        visitorId,
+        deck?.votes,
+        deck?.reported,
+      )
       picked = choose(sample, recentOf(deck))
     }
     if (!picked) throw new Error('No note to deal')
@@ -237,6 +242,43 @@ export const vote = mutation({
     if (value !== 0) votes[noteId] = value
     await ctx.db.patch(deck._id, { votes })
     return { score, myVote: value }
+  },
+})
+
+/**
+ * Reports a note the visitor has opened lately. They never get it again. A
+ * written note goes into the review queue (see review.ts), and stops being
+ * given out once PULL_AT_REPORTS visitors have reported it, until a person
+ * decides. Reporting the same note again changes nothing. Counts toward the
+ * visitor's daily reports; over that, it throws the rate limiter's error.
+ */
+export const report = mutation({
+  args: { noteId: v.id('notes'), reason: vReportReason },
+  returns: v.null(),
+  handler: async (ctx, { noteId, reason }) => {
+    const visitorId = await visitorOf(ctx)
+    const deck = await deckOf(ctx, visitorId)
+    if (!deck || !recentOf(deck).includes(noteId)) {
+      throw new ConvexError('Only notes you have opened can be reported')
+    }
+    const note = await ctx.db.get(noteId)
+    if (!note) throw new ConvexError('That note is gone')
+    const reported = deck.reported ?? []
+    if (reported.includes(noteId)) return null
+
+    await rateLimiter.limit(ctx, 'report_session', {
+      key: visitorId,
+      throws: true,
+    })
+    await ctx.db.patch(deck._id, { reported: [...reported, noteId] })
+    // The built-in sayings are always given out, so theirs aren't counted.
+    if (note.visitorId !== undefined) {
+      await ctx.db.patch(noteId, {
+        reports: (note.reports ?? 0) + 1,
+        reportReasons: [...new Set([...(note.reportReasons ?? []), reason])],
+      })
+    }
+    return null
   },
 })
 
