@@ -30,6 +30,15 @@ document.head.append(
   }),
 )
 
+// The rule from styles.css that swaps a pending button's words, so its name
+// in tests is what people see: "Send", not "SendSending…".
+document.head.append(
+  Object.assign(document.createElement('style'), {
+    textContent: `[data-slot='button']:not([data-pending]) [data-show='pending'],
+      [data-slot='button'][data-pending] [data-show='idle'] { display: none }`,
+  }),
+)
+
 // What the page needs: reduced motion, so the gift opens without animating,
 // a canvas that draws nothing, and pictures and fonts that load at once.
 window.matchMedia = (query: string) =>

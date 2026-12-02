@@ -189,6 +189,100 @@ describe('writing a note', () => {
     expect(gifts.checkNote).toHaveBeenCalledWith('n1')
   })
 
+  it('shows a problem with the note on the field, until it’s edited', async () => {
+    gifts.writeNote.mockResolvedValue({
+      ok: false,
+      reason: 'link',
+      notesLeft: 3,
+    } satisfies Sent)
+    const user = userEvent.setup()
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Write a note' }),
+    )
+    const note = screen.getByRole('textbox', { name: 'Your note' })
+    await user.type(note, 'See kindness.com')
+    await user.click(screen.getByRole('button', { name: /Send/ }))
+    await vi.waitFor(() =>
+      expect(note.getAttribute('aria-invalid')).toBe('true'),
+    )
+    expect(
+      screen.getByText('Notes can’t include links or web addresses.'),
+    ).toBeTruthy()
+
+    await user.type(note, '!')
+    expect(note.hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('says why it couldn’t send, below the field, without marking the note wrong', async () => {
+    gifts.writeNote.mockResolvedValue({
+      ok: false,
+      reason: 'busy',
+      retryAt: Date.now() + 60_000,
+    } satisfies Sent)
+    const user = userEvent.setup()
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Write a note' }),
+    )
+    const note = screen.getByRole('textbox', { name: 'Your note' })
+    await user.type(note, 'You are doing great.')
+    await user.click(screen.getByRole('button', { name: /Send/ }))
+    expect(
+      await screen.findByText(
+        /^Lots of notes are being sent right now\. Try again in/,
+      ),
+    ).toBeTruthy()
+    expect(note.hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('moves to “No notes left today” at the daily limit', async () => {
+    gifts.writeNote.mockResolvedValue({
+      ok: false,
+      reason: 'limit',
+      retryAt: Date.now() + 3_600_000,
+    } satisfies Sent)
+    const user = userEvent.setup()
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Write a note' }),
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Your note' }),
+      'You are doing great.',
+    )
+    await user.click(screen.getByRole('button', { name: /Send/ }))
+    expect(
+      await screen.findByRole('heading', { name: 'No notes left today' }),
+    ).toBeTruthy()
+  })
+
+  it('can be written and sent by an agent', async () => {
+    gifts.writeNote.mockResolvedValue({
+      ok: true,
+      status: 'pending',
+      noteId: 'n2' as never,
+      notesLeft: 2,
+    } satisfies Sent)
+    gifts.checkNote.mockResolvedValue({ status: 'approved' } satisfies Checked)
+    const user = userEvent.setup()
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Write a note' }),
+    )
+    await act(() => settle())
+    const labels = onPage().map((entry) => entry.label)
+    expect(labels).toEqual(['Your note', 'Cancel', 'Send'])
+    const result = await agent.act({
+      steps: [
+        { ref: 'Your note', action: 'setValue', args: ['Rest well.'] },
+        { ref: 'Send', action: 'press' },
+      ],
+    })
+    expect(result.ok, result.error?.message).toBe(true)
+    expect(gifts.writeNote).toHaveBeenCalledWith('Rest well.')
+  })
+
   it('Cancel goes back without sending', async () => {
     const user = userEvent.setup()
     render(<SecretGift />)

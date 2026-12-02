@@ -30,6 +30,7 @@ import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
 import { Button } from './ui/Button'
 import { IconToggle } from './ui/IconToggle'
+import { NoteField } from './ui/NoteField'
 import { ReportMenu } from './ui/ReportMenu'
 import { VoteToggle } from './ui/VoteToggle'
 import type { Vote } from './ui/VoteToggle'
@@ -106,6 +107,7 @@ export function SecretGift() {
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
+  const [noteError, setNoteError] = useState('')
   const [openHint, setOpenHint] = useState('')
   const [sentNote, setSentNote] = useState('')
   const [reviewed, setReviewed] = useState(true)
@@ -209,6 +211,7 @@ export function SecretGift() {
       setBack(screen)
     }
     setHint('')
+    setNoteError('')
     setScreen('write')
   }
 
@@ -232,6 +235,11 @@ export function SecretGift() {
       return
     }
     if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
+    // What's wrong with the note itself shows on the field; the rest below it.
+    if (!('retryAt' in result) && result.reason !== 'offline') {
+      setNoteError(HINTS[result.reason])
+      return
+    }
     setHint(
       'retryAt' in result
         ? `${HINTS[result.reason]} Try again in ${waitFor(result.retryAt - Date.now())}.`
@@ -423,29 +431,21 @@ export function SecretGift() {
             <p className="mt-1 text-[15px] leading-[22px] text-muted">
               It goes to someone at random. No names, ever.
             </p>
-            <label htmlFor="note-text" className="sr-only">
-              Your note
-            </label>
-            <textarea
-              id="note-text"
-              className="field mt-3.5 block w-full resize-none rounded-xl border-0 bg-paper px-3.5 py-3 font-hand text-lg leading-[27px] font-medium text-ink shadow-[inset_0_0_0_1.5px_var(--color-field-line)]"
-              rows={4}
-              maxLength={NOTE_MAX_LENGTH}
-              placeholder="You're doing better than you think."
+            <NoteField
               value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value)
+              max={NOTE_MAX_LENGTH}
+              error={noteError}
+              onValueChange={(next) => {
+                setDraft(next)
                 setHint('')
+                setNoteError('')
               }}
             />
             <p
               aria-live="polite"
-              className="mt-2 flex justify-between gap-3 text-[13px] leading-[18px] text-muted"
+              className="mt-2 text-[13px] leading-[18px] text-muted empty:mt-0"
             >
-              <span>{hint}</span>
-              <span className="tabular-nums">
-                {draft.length}/{NOTE_MAX_LENGTH}
-              </span>
+              {hint}
             </p>
             <div className="mt-4 flex gap-2.5">
               <Button grow onClick={() => setScreen(back)}>
