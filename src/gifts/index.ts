@@ -1,4 +1,5 @@
 import { ConvexHttpClient } from 'convex/browser'
+import { isRateLimitError } from '@convex-dev/rate-limiter'
 
 import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
@@ -17,11 +18,13 @@ export type Note = {
 
 /**
  * `nextGiftAt` is when the next gift is ready, when none are left today.
- * `error` means Convex couldn't open one, so nothing was used up.
+ * `busy` means too many people are starting sessions right now, until
+ * `retryAt`. `error` means Convex couldn't open one. Neither used one up.
  */
 export type Opened =
   | { kind: 'note'; note: Note; giftsLeft: number; nextGiftAt?: number }
   | { kind: 'limit'; nextGiftAt: number }
+  | { kind: 'busy'; retryAt: number }
   | { kind: 'error' }
 
 export type Today = {
@@ -30,11 +33,16 @@ export type Today = {
   nextGiftAt?: number
 }
 
+/**
+ * `limit` is the visitor's daily limit, and `busy` the limit on everyone's
+ * notes together, or on new sessions; both say when to try again.
+ */
 export type Sent =
   | { ok: true; notesLeft: number }
+  | { ok: false; reason: 'limit' | 'busy'; retryAt: number }
   | {
       ok: false
-      reason: 'limit' | 'empty' | 'too-long' | 'link' | 'offline'
+      reason: 'empty' | 'too-long' | 'link' | 'offline'
       notesLeft?: number
     }
 
@@ -89,9 +97,6 @@ export async function openGift(): Promise<Opened> {
     const opened = await asThem(c, () =>
       c.mutation(api.gifts.openNext, visitor()),
     )
-    if (opened.kind === 'limit') {
-      return { kind: 'limit', nextGiftAt: Date.now() + opened.nextGiftIn }
-    }
     const { id, text, views, score, myVote, giftsLeft, nextGiftIn } = opened
     return {
       kind: 'note',
@@ -99,8 +104,12 @@ export async function openGift(): Promise<Opened> {
       giftsLeft,
       nextGiftAt: readyAt(nextGiftIn),
     }
-  } catch {
-    return { kind: 'error' }
+  } catch (error) {
+    if (!isRateLimitError(error)) return { kind: 'error' }
+    const retryAt = Date.now() + error.data.retryAfter
+    return error.data.name === 'draw_session'
+      ? { kind: 'limit', nextGiftAt: retryAt }
+      : { kind: 'busy', retryAt }
   }
 }
 
@@ -112,8 +121,11 @@ export async function writeNote(text: string): Promise<Sent> {
     return await asThem(c, () =>
       c.mutation(api.gifts.writeNote, { ...visitor(), text }),
     )
-  } catch {
-    return { ok: false, reason: 'offline' }
+  } catch (error) {
+    if (!isRateLimitError(error)) return { ok: false, reason: 'offline' }
+    const retryAt = Date.now() + error.data.retryAfter
+    const reason = error.data.name === 'submit_session' ? 'limit' : 'busy'
+    return { ok: false, reason, retryAt }
   }
 }
 

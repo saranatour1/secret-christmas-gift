@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values'
+import { isRateLimitError } from '@convex-dev/rate-limiter'
 import { ConvexHttpClient } from 'convex/browser'
 import {
   httpCookies,
@@ -35,7 +36,8 @@ export const refresh = convexUrl
 /**
  * Starts a new anonymous session. The body may carry the random ID the
  * browser used before sessions, so Convex can give that visitor their deck
- * back: see convex/users.ts.
+ * back: see convex/users.ts. While too many sessions are being started, it
+ * replies 429 with the rate limiter's error as `limited`.
  */
 export async function start(request: Request) {
   const key = process.env.SESSION_MINT_KEY
@@ -64,6 +66,7 @@ export async function start(request: Request) {
     cookies.applyTo(response.headers)
     return response
   } catch (error) {
+    if (isRateLimitError(error)) return reply(429, { limited: error.data })
     if (error instanceof ConvexError) return reply(503)
     throw error
   }

@@ -33,8 +33,8 @@ export const today = query({
   }),
   handler: async (ctx, { localMidnight }) => {
     const visitorId = await visitorOf(ctx)
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
-    const notes = await left(ctx, 'writeNote', visitorId, localMidnight)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
+    const notes = await left(ctx, 'submit_session', visitorId, localMidnight)
     return {
       giftsLeft: gifts.count,
       notesLeft: notes.count,
@@ -46,35 +46,28 @@ export const today = query({
 /**
  * Opens the visitor's next gift: a note from their own shuffled deck of every
  * note. Nothing repeats until they've seen them all. Counts toward their daily
- * limit, and toward the note's views.
+ * limit, and toward the note's views. Over the limit, it throws the rate
+ * limiter's error: see limits.ts.
  */
 export const openNext = mutation({
   args: visitor,
-  returns: v.union(
-    v.object({
-      kind: v.literal('note'),
-      id: v.id('notes'),
-      text: v.string(),
-      views: v.number(),
-      score: v.number(),
-      myVote: v.number(),
-      giftsLeft: v.number(),
-      nextGiftIn: v.number(),
-    }),
-    v.object({ kind: v.literal('limit'), nextGiftIn: v.number() }),
-  ),
+  returns: v.object({
+    kind: v.literal('note'),
+    id: v.id('notes'),
+    text: v.string(),
+    views: v.number(),
+    score: v.number(),
+    myVote: v.number(),
+    giftsLeft: v.number(),
+    nextGiftIn: v.number(),
+  }),
   handler: async (ctx, { localMidnight }) => {
     const visitorId = await visitorOf(ctx)
-    const allowed = await rateLimiter.limit(ctx, 'openGift', {
+    await rateLimiter.limit(ctx, 'draw_session', {
       key: visitorId,
-      config: dailyLimit('openGift', localMidnight),
+      config: dailyLimit('draw_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return {
-        kind: 'limit' as const,
-        nextGiftIn: Math.ceil(allowed.retryAfter),
-      }
-    }
 
     // The sayings in messages.ts join the notes the first time a gift is
     // opened, so there's always something to give.
@@ -104,7 +97,7 @@ export const openNext = mutation({
     if (deck) await ctx.db.patch(deck._id, cards)
     else await ctx.db.insert('decks', { visitorId, ...cards })
 
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
     return {
       kind: 'note' as const,
       id: note._id,
@@ -120,7 +113,8 @@ export const openNext = mutation({
 
 /**
  * Adds an anonymous note to every other visitor's pool. Nobody sees who wrote
- * it. Counts toward the visitor's daily limit for notes.
+ * it. Counts toward the visitor's daily limit for notes, and toward everyone's
+ * together. Over either, it throws the rate limiter's error: see limits.ts.
  */
 export const writeNote = mutation({
   args: { ...visitor, text: v.string() },
@@ -129,7 +123,6 @@ export const writeNote = mutation({
     v.object({
       ok: v.literal(false),
       reason: v.union(
-        v.literal('limit'),
         v.literal('empty'),
         v.literal('too-long'),
         v.literal('link'),
@@ -149,20 +142,29 @@ export const writeNote = mutation({
           ? ('link' as const)
           : undefined
     if (problem) {
-      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      const { count } = await left(
+        ctx,
+        'submit_session',
+        visitorId,
+        localMidnight,
+      )
       return { ok: false as const, reason: problem, notesLeft: count }
     }
 
-    const allowed = await rateLimiter.limit(ctx, 'writeNote', {
+    await rateLimiter.limit(ctx, 'submit_session', {
       key: visitorId,
-      config: dailyLimit('writeNote', localMidnight),
+      config: dailyLimit('submit_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return { ok: false as const, reason: 'limit' as const, notesLeft: 0 }
-    }
+    await rateLimiter.limit(ctx, 'submit_global', { throws: true })
 
     await ctx.db.insert('notes', { text: note, views: 0, score: 0, visitorId })
-    const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+    const { count } = await left(
+      ctx,
+      'submit_session',
+      visitorId,
+      localMidnight,
+    )
     return { ok: true as const, notesLeft: count }
   },
 })

@@ -33,6 +33,7 @@ const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
   link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
+  busy: 'Lots of notes are being sent right now.',
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
@@ -62,7 +63,7 @@ export function SecretGift() {
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
-  const [openFailed, setOpenFailed] = useState(false)
+  const [openHint, setOpenHint] = useState('')
   const [sending, setSending] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const opening = useRef<Promise<Opened> | null>(null)
@@ -112,8 +113,14 @@ export function SecretGift() {
 
   function opened() {
     void opening.current?.then((result) => {
-      setOpenFailed(result.kind === 'error')
-      if (result.kind === 'error') {
+      setOpenHint(
+        result.kind === 'error'
+          ? "Couldn't open it just now. Try again in a moment."
+          : result.kind === 'busy'
+            ? `Lots of gifts are being opened right now. Try again in ${waitFor(result.retryAt - Date.now())}.`
+            : '',
+      )
+      if (result.kind === 'error' || result.kind === 'busy') {
         setScreen('wrapped')
         return
       }
@@ -164,7 +171,11 @@ export function SecretGift() {
       return
     }
     if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
-    setHint(HINTS[result.reason])
+    setHint(
+      'retryAt' in result
+        ? `${HINTS[result.reason]} Try again in ${waitFor(result.retryAt - Date.now())}.`
+        : HINTS[result.reason],
+    )
   }
 
   async function castVote(value: 1 | -1) {
@@ -217,9 +228,7 @@ export function SecretGift() {
                   aria-live="polite"
                   className="mt-1 text-[15px] leading-[22px] text-muted"
                 >
-                  {openFailed
-                    ? "Couldn't open it just now. Try again in a moment."
-                    : 'Tap the box to open it.'}
+                  {openHint || 'Tap the box to open it.'}
                 </p>
               </div>
               <button type="button" className="btn" onClick={startWriting}>

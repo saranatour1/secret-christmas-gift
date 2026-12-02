@@ -1,4 +1,6 @@
 import { ConvexError } from 'convex/values'
+import type { Value } from 'convex/values'
+import { isRateLimitError } from '@convex-dev/rate-limiter'
 import { AuthClient, InMemoryStorage } from '@convex-dev/auth/browser'
 import { isTokenExpiring } from '@convex-dev/auth/ssr'
 import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
@@ -27,7 +29,10 @@ function client() {
   return auth
 }
 
-/** A current access token, or null when no session can be had. */
+/**
+ * A current access token, or null when no session can be had. Throws the
+ * rate limiter's error while too many sessions are being started.
+ */
 export function sessionToken() {
   pending ??= freshToken().finally(() => (pending = undefined))
   return pending
@@ -71,7 +76,8 @@ async function freshToken() {
     await session.setSession(started)
     forgetLegacyId()
     return started.accessToken
-  } catch {
+  } catch (error) {
+    if (isRateLimitError(error)) throw error
     return null
   }
 }
@@ -82,7 +88,10 @@ async function post(path: string, body: object = {}) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const { tokens } = (await response.json()) as AuthSessionResponse
+  const { tokens, limited } = (await response.json()) as AuthSessionResponse & {
+    limited?: Value
+  }
+  if (limited) throw new ConvexError(limited)
   return tokens
 }
 

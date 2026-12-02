@@ -2,6 +2,7 @@ import { ConvexError, v } from 'convex/values'
 import { setupConvexAuth } from '@convex-dev/auth/server'
 
 import { components, internal } from './_generated/api'
+import { rateLimiter } from './limits'
 import { SESSION_IDLE_TIMEOUT, SESSION_MAX_LIFETIME } from './sessions'
 
 /**
@@ -59,6 +60,7 @@ export const signInAnonymously = authMutation({
     if (!(await sameSecret(key, mintKey))) {
       throw new ConvexError({ kind: 'Forbidden' })
     }
+    await rateLimiter.limit(ctx, 'session_create', { throws: true })
     const tokens = await ctx.convexAuth.completeSignUp({
       profile: {
         ipHash: ip ? await hashIp(ip, salt) : undefined,

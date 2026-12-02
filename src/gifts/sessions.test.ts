@@ -224,7 +224,7 @@ describe('visitors from before sessions', () => {
       const opened = await as.mutation(api.gifts.openNext, {
         localMidnight: localMidnight(),
       })
-      if (opened.kind === 'note') expect(opened.text).not.toBe('From before')
+      expect(opened.text).not.toBe('From before')
     }
   })
 
