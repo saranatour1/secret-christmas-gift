@@ -1,18 +1,21 @@
 import { ConvexError, v } from 'convex/values'
-import type { Infer } from 'convex/values'
 
 import { internalMutation, mutation, query } from './_generated/server'
-import type { QueryCtx } from './_generated/server'
-import type { Id } from './_generated/dataModel'
+import type { MutationCtx, QueryCtx } from './_generated/server'
+import type { Doc, Id } from './_generated/dataModel'
 import { NOTE_MAX_LENGTH } from './daily'
-import { deal } from './deck'
+import { choose } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import { dealableFor, hasLink } from './moderation'
-import type { deckEntry } from './schema'
 import { visitorOf } from './users'
 
-type Entry = Infer<typeof deckEntry>
+/** How many notes one gift open reads, at most per try. */
+const SAMPLE = 32
+/** How many random samples to try before giving up on finding a note. */
+const TRIES = 3
+/** How many notes from before `rand` to upgrade per gift open. */
+const UPGRADE_BATCH = 500
 
 /**
  * When the visitor's days start: their local midnight today, in milliseconds
@@ -69,33 +72,30 @@ export const openNext = mutation({
       throws: true,
     })
 
-    // The sayings in messages.ts join the notes the first time a gift is
-    // opened, so there's always something to give.
-    let notes = await ctx.db.query('notes').collect()
-    if (!notes.some((n) => n.visitorId === undefined)) {
-      for (const text of messages) {
-        await ctx.db.insert('notes', { text, views: 0, score: 0 })
-      }
-      notes = await ctx.db.query('notes').collect()
-    }
-    // Not their own notes, nor ones voted down: see moderation.ts.
-    const deck = await deckOf(ctx, visitorId)
-    notes = dealableFor(notes, visitorId, deck?.votes)
+    await addSayings(ctx)
+    await upgradeNotes(ctx)
 
-    const dealt = deal(
-      { upcoming: deck?.upcoming ?? [], seen: deck?.seen ?? [] },
-      notes.map((n): Entry => ({ note: n._id })),
-      keyOf,
-    )
-    const next = dealt && 'note' in dealt.next ? dealt.next.note : undefined
-    const note = notes.find((n) => n._id === next)
-    if (!dealt || !note) throw new Error('No note to deal')
+    // A random sample of notes, less the visitor's own and ones voted down
+    // (see moderation.ts), then one they haven't had lately (see deck.ts).
+    const deck = await deckOf(ctx, visitorId)
+    let picked: ReturnType<typeof choose<Doc<'notes'>>>
+    for (let i = 0; i < TRIES && !picked; i++) {
+      const sample = dealableFor(await sampleNotes(ctx), visitorId, deck?.votes)
+      picked = choose(sample, recentOf(deck))
+    }
+    if (!picked) throw new Error('No note to deal')
+    const { note, recent } = picked
 
     const views = (note.views ?? 0) + 1
     await ctx.db.patch(note._id, { views })
-    const cards = { upcoming: dealt.upcoming, seen: dealt.seen }
-    if (deck) await ctx.db.patch(deck._id, cards)
-    else await ctx.db.insert('decks', { visitorId, ...cards })
+    const remembered = recent as Array<Id<'notes'>>
+    if (deck) {
+      await ctx.db.patch(deck._id, {
+        recent: remembered,
+        upcoming: undefined,
+        seen: undefined,
+      })
+    } else await ctx.db.insert('decks', { visitorId, recent: remembered })
 
     const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
     return {
@@ -158,7 +158,13 @@ export const writeNote = mutation({
     })
     await rateLimiter.limit(ctx, 'submit_global', { throws: true })
 
-    await ctx.db.insert('notes', { text: note, views: 0, score: 0, visitorId })
+    await ctx.db.insert('notes', {
+      text: note,
+      views: 0,
+      score: 0,
+      visitorId,
+      rand: Math.random(),
+    })
     const { count } = await left(
       ctx,
       'submit_session',
@@ -182,7 +188,7 @@ export const vote = mutation({
   handler: async (ctx, { noteId, value }) => {
     const visitorId = await visitorOf(ctx)
     const deck = await deckOf(ctx, visitorId)
-    const opened = deck?.seen.some((e) => 'note' in e && e.note === noteId)
+    const opened = recentOf(deck).includes(noteId)
     if (!deck || !opened) {
       throw new ConvexError('Only notes you have opened can be voted on')
     }
@@ -222,7 +228,62 @@ function deckOf(ctx: QueryCtx, visitorId: string) {
     .unique()
 }
 
-function keyOf(entry: Entry) {
-  if ('note' in entry) return entry.note
-  return 'image' in entry ? entry.image : `message:${entry.message}`
+/** The notes a visitor has had lately, including from an older deck. */
+function recentOf(deck: Doc<'decks'> | null): Array<Id<'notes'>> {
+  if (!deck) return []
+  if (deck.recent) return deck.recent
+  return (deck.seen ?? []).flatMap((e) => ('note' in e ? [e.note] : []))
+}
+
+/**
+ * Up to SAMPLE notes, starting at a random point in their random order and
+ * wrapping around to the start. With SAMPLE notes or fewer, that's all of
+ * them.
+ */
+async function sampleNotes(ctx: QueryCtx) {
+  const start = Math.random()
+  const after = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.gte('rand', start))
+    .take(SAMPLE)
+  if (after.length === SAMPLE) return after
+  const before = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.gte('rand', 0).lt('rand', start))
+    .take(SAMPLE - after.length)
+  return [...after, ...before]
+}
+
+/**
+ * Adds the sayings in messages.ts to the notes the first time a gift is
+ * opened, so there's always something to give.
+ */
+async function addSayings(ctx: MutationCtx) {
+  const saying = await ctx.db
+    .query('notes')
+    .withIndex('by_writer', (q) => q.eq('visitorId', undefined))
+    .first()
+  if (saying) return
+  for (const text of messages) {
+    await ctx.db.insert('notes', {
+      text,
+      views: 0,
+      score: 0,
+      rand: Math.random(),
+    })
+  }
+}
+
+/**
+ * Gives notes from before `rand` a place in the random order, a batch at a
+ * time. Until then they can't be sampled. Once every note has one, this is a
+ * single index lookup.
+ */
+async function upgradeNotes(ctx: MutationCtx) {
+  const older = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.eq('rand', undefined))
+    .take(UPGRADE_BATCH)
+  for (const note of older)
+    await ctx.db.patch(note._id, { rand: Math.random() })
 }

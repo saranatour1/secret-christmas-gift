@@ -194,6 +194,17 @@ body {
   }
 }
 
+/* A new background photo, fading in over the last one. */
+.photo-in {
+  animation: photo-in 700ms ease both;
+}
+
+@keyframes photo-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Fairy lights, glowing softer and brighter in turn. */
 .twinkle {
   animation: twinkle 3.2s ease-in-out infinite;
@@ -218,5 +229,10 @@ body {
   .btn,
   .present {
     transition: none;
+  }
+
+  /* Still swaps right away, and still ends, so the old photo is let go. */
+  .photo-in {
+    animation-duration: 1ms;
   }
 }
