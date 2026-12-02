@@ -61,6 +61,7 @@ export function SecretGift() {
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
+  const [openFailed, setOpenFailed] = useState(false)
   const [sending, setSending] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const opening = useRef<Promise<Opened> | null>(null)
@@ -110,6 +111,11 @@ export function SecretGift() {
 
   function opened() {
     void opening.current?.then((result) => {
+      setOpenFailed(result.kind === 'error')
+      if (result.kind === 'error') {
+        setScreen('wrapped')
+        return
+      }
       if (result.kind === 'limit') {
         setCounts((c) => ({
           ...c,
@@ -206,8 +212,13 @@ export function SecretGift() {
                 >
                   Someone left you a gift.
                 </h1>
-                <p className="mt-1 text-[15px] leading-[22px] text-muted">
-                  Tap the box to open it.
+                <p
+                  aria-live="polite"
+                  className="mt-1 text-[15px] leading-[22px] text-muted"
+                >
+                  {openFailed
+                    ? "Couldn't open it just now. Try again in a moment."
+                    : 'Tap the box to open it.'}
                 </p>
               </div>
               <button type="button" className="btn" onClick={startWriting}>
