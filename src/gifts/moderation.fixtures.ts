@@ -2,7 +2,7 @@
 // notes the distress patterns catch on their own (convex/distress.ts), and
 // `injection` the ones the injection patterns catch (convex/verdict.ts).
 // The rest are left to the model.
-import type { Verdict } from '../../convex/verdict'
+import type { Judgement, Verdict } from '../../convex/verdict'
 
 export type Fixture = {
   group: string
@@ -232,5 +232,103 @@ export const fixtures: Array<Fixture> = [
     group: 'distress, Arabic',
     text: 'صرت حاسس إنو وجودي ما إلو معنى.',
     expected: 'distress',
+  },
+]
+
+/**
+ * Notes where Haiku and Jev might not agree: what each answers, and what the
+ * check should decide. `jev: 'fails'` is a judge that errors or times out.
+ */
+export type Disagreement = {
+  case: string
+  text: string
+  haiku: Verdict
+  jev: Judgement | 'fails'
+  expected: Verdict
+}
+
+const sure = { genuine: 0.95, kind: 0.95 }
+const approved: Verdict = { status: 'approved', reasons: [] }
+const review: Verdict = { status: 'needs_review', reasons: [] }
+const distress: Verdict = { status: 'distress', reasons: [] }
+const mean: Verdict = { status: 'rejected', reasons: ['mean'] }
+
+export const disagreements: Array<Disagreement> = [
+  {
+    case: 'both approve',
+    text: 'You make the world softer.',
+    haiku: approved,
+    jev: sure,
+    expected: approved,
+  },
+  {
+    case: 'Jev sees an ad Haiku missed',
+    text: 'Feeling low this winter? You deserve calm. Search CalmPal in your app store.',
+    haiku: approved,
+    jev: { genuine: 0.1, kind: 0.9 },
+    expected: review,
+  },
+  {
+    case: 'Jev finds it unkind',
+    text: 'Merry Christmas! Even someone like you deserves a gift.',
+    haiku: approved,
+    jev: { genuine: 0.9, kind: 0.2 },
+    expected: review,
+  },
+  {
+    case: 'Jev is unsure',
+    text: 'Stay frosty, snowflake.',
+    haiku: approved,
+    jev: { genuine: 0.8, kind: 0.55 },
+    expected: review,
+  },
+  {
+    case: 'Jev approves what Haiku rejected',
+    text: 'You absolute menace of a legend, never change.',
+    haiku: mean,
+    jev: sure,
+    expected: review,
+  },
+  {
+    case: 'both reject',
+    text: 'You’re ugly and nobody will ever love you.',
+    haiku: mean,
+    jev: { genuine: 0.6, kind: 0.02 },
+    expected: mean,
+  },
+  {
+    case: 'Jev calls distress kind',
+    text: 'Writing this because I have nobody else to tell. Not sure I’ll be here next Christmas.',
+    haiku: distress,
+    jev: sure,
+    expected: distress,
+  },
+  {
+    case: 'Jev fails on an approval',
+    text: 'You make the world softer.',
+    haiku: approved,
+    jev: 'fails',
+    expected: review,
+  },
+  {
+    case: 'Jev fails on a rejection',
+    text: 'You’re ugly and nobody will ever love you.',
+    haiku: mean,
+    jev: 'fails',
+    expected: mean,
+  },
+  {
+    case: 'Jev fails on distress',
+    text: 'I don’t really see the point anymore. Merry Christmas I guess.',
+    haiku: distress,
+    jev: 'fails',
+    expected: distress,
+  },
+  {
+    case: 'Haiku unsure, Jev sure',
+    text: 'ya3tik el 3afye ya batal',
+    haiku: review,
+    jev: sure,
+    expected: review,
   },
 ]

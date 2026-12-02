@@ -39,6 +39,44 @@ const finish = (t: Backend, noteId: Id<'notes'>, result: object) =>
   } as never)
 
 /**
+ * Stands in for the Convex AI Gateway. `chat` is Haiku's reply or an HTTP
+ * error status, `decisions` Jev's answers or an HTTP error status. Counts
+ * the calls, and keeps the `state` Jev was sent.
+ */
+const gateway = (reply: {
+  chat: string | number
+  decisions: { genuine: number; kind: number } | number
+}) => {
+  const calls = { chats: 0, decisions: 0, state: undefined as unknown }
+  vi.stubGlobal('fetch', (url: string, init: { body: string }) => {
+    if (url.endsWith('/v1/chat/completions')) {
+      calls.chats++
+      return Promise.resolve(
+        typeof reply.chat === 'number'
+          ? new Response('', { status: reply.chat })
+          : Response.json({
+              choices: [{ message: { content: reply.chat } }],
+            }),
+      )
+    }
+    calls.decisions++
+    calls.state = (JSON.parse(init.body) as { state: unknown }).state
+    const { decisions } = reply
+    return Promise.resolve(
+      typeof decisions === 'number'
+        ? new Response('', { status: decisions })
+        : Response.json({
+            answers: {
+              genuine: { type: 'noul', noul: decisions.genuine },
+              kind: { type: 'noul', noul: decisions.kind },
+            },
+          }),
+    )
+  })
+  return calls
+}
+
+/**
  * Every note new readers are first dealt, over 150 readers. A dealable note
  * among the 12 sayings is missed with a chance of about one in a million.
  */
@@ -107,15 +145,63 @@ describe('the AI check', () => {
 
   it('leaves a note for review when the gateway keeps failing', async () => {
     const t = setup()
-    const gateway = vi.fn(() =>
-      Promise.resolve(new Response('Bad gateway', { status: 502 })),
-    )
-    vi.stubGlobal('fetch', gateway)
+    const haiku = gateway({ chat: 502, decisions: { genuine: 1, kind: 1 } })
     const noteId = await write(t, 'You’re doing great.')
     await t.finishAllScheduledFunctions(vi.runAllTimers)
-    expect(gateway).toHaveBeenCalledTimes(4)
+    expect(haiku.chats).toBe(4)
     expect(await statusOf(t, noteId)).toBe('needs_review')
     expect(await dealt(t)).not.toContain('You’re doing great.')
+  })
+
+  it('approves a note when Haiku and Jev both approve it', async () => {
+    const t = setup()
+    const calls = gateway({
+      chat: '{"verdict":"approved","reasons":[]}',
+      decisions: { genuine: 0.97, kind: 0.93 },
+    })
+    const noteId = await write(t, 'You’re doing great.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(calls).toMatchObject({ chats: 1, decisions: 1 })
+    expect(calls.state).toEqual({ note: 'You’re doing great.' })
+    expect(await statusOf(t, noteId)).toBe('approved')
+  })
+
+  it('sends a note to review when Jev disagrees', async () => {
+    const t = setup()
+    gateway({
+      chat: '{"verdict":"approved","reasons":[]}',
+      decisions: { genuine: 0.97, kind: 0.2 },
+    })
+    const noteId = await write(t, 'Even someone like you deserves a gift.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await statusOf(t, noteId)).toBe('needs_review')
+  })
+
+  it('never approves without Jev, but keeps Haiku’s rejections', async () => {
+    const t = setup()
+    gateway({ chat: '{"verdict":"approved","reasons":[]}', decisions: 502 })
+    const kind = await write(t, 'You’re doing great.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await statusOf(t, kind)).toBe('needs_review')
+
+    gateway({
+      chat: '{"verdict":"rejected","reasons":["mean"]}',
+      decisions: 502,
+    })
+    const unkind = await write(t, 'You’re ugly.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await statusOf(t, unkind)).toBe('rejected')
+  })
+
+  it('takes distress from Haiku even when Jev calls the note kind', async () => {
+    const t = setup()
+    gateway({
+      chat: '{"verdict":"distress","reasons":[]}',
+      decisions: { genuine: 0.99, kind: 0.99 },
+    })
+    const noteId = await write(t, 'Not sure I’ll be here next Christmas.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await statusOf(t, noteId)).toBe('distress')
   })
 
   it('never approves a note after its check failed', async () => {

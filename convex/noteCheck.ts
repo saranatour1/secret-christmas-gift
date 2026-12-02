@@ -17,10 +17,21 @@ import {
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { messages } from './messages'
 import { HIDE_AT_SCORE } from './moderation'
-import { MODELS, decide, vReason, vVerdict } from './verdict'
-import type { Model, Verdict } from './verdict'
+import {
+  JUDGES,
+  JUDGE_QUESTIONS,
+  MODELS,
+  decide,
+  vReason,
+  vVerdict,
+} from './verdict'
+import type { Judge, Judgement, Model, Verdict } from './verdict'
 
 const GATEWAY = 'https://ai-gateway.convex.dev/v1/chat/completions'
+const DECISIONS = 'https://ai-gateway.convex.dev/alpha/decisions'
+
+/** How long to wait for a judge before checking without it. */
+const JUDGE_TIMEOUT = 15_000
 
 /** How many approved notes to choose from when comforting a writer. */
 const COMFORT_POOL = 50
@@ -119,7 +130,7 @@ export const check = internalAction({
       { noteId },
     )
     if (text === null) return null
-    return decide(text, MODELS.map(gatewayModel))
+    return decide(text, MODELS.map(gatewayModel), JUDGES.map(gatewayJudge))
   },
 })
 
@@ -220,6 +231,44 @@ function gatewayModel(model: string): Model {
     const content = body.choices?.[0]?.message?.content
     if (typeof content !== 'string') throw new Error(`${model} sent no reply`)
     return content
+  }
+}
+
+/**
+ * A Decisions model on the Convex AI Gateway, such as Jev. The note goes in
+ * as data in `state`. Decisions is in alpha, so an answer that isn't the
+ * shape asked for counts as a failure.
+ */
+function gatewayJudge(model: string): Judge {
+  return async (text) => {
+    const response = await fetch(DECISIONS, {
+      method: 'POST',
+      signal: AbortSignal.timeout(JUDGE_TIMEOUT),
+      headers: {
+        authorization: `Bearer ${await getServiceToken('ai-gateway')}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        state: { note: text },
+        questions: JUDGE_QUESTIONS,
+        provider: { zdr: true, data_collection: 'deny' },
+      }),
+    })
+    if (!response.ok) {
+      throw new Error(`${model} failed with HTTP ${response.status}`)
+    }
+    const body = (await response.json()) as {
+      answers?: Partial<Record<keyof Judgement, { noul?: unknown }>>
+    }
+    const noul = (key: keyof Judgement) => {
+      const value = body.answers?.[key]?.noul
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) {
+        throw new Error(`${model} sent no answer for ${key}`)
+      }
+      return value
+    }
+    return { genuine: noul('genuine'), kind: noul('kind') }
   }
 }
 

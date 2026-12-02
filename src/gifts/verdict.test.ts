@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { signalsDistress } from '../../convex/distress'
 import {
+  JUDGES,
   MODELS,
   clean,
   combine,
@@ -12,8 +13,8 @@ import {
   parseVerdict,
   promptFor,
 } from '../../convex/verdict'
-import type { Model, Verdict } from '../../convex/verdict'
-import { fixtures } from './moderation.fixtures'
+import type { Judge, Model, Verdict } from '../../convex/verdict'
+import { disagreements, fixtures } from './moderation.fixtures'
 
 /** A model that answers with `verdict` whatever it's asked. */
 const answers =
@@ -107,8 +108,71 @@ describe('decide', () => {
     })
   })
 
-  it('starts with Haiku only', () => {
+  it('uses Haiku for verdicts and Jev as a judge', () => {
     expect(MODELS).toEqual(['anthropic/claude-haiku-5.5'])
+    expect(JUDGES).toEqual(['typesafe/jev-1.13'])
+  })
+})
+
+describe('decide with Jev', () => {
+  const yes: Judge = () => Promise.resolve({ genuine: 0.95, kind: 0.95 })
+
+  it.each(disagreements)(
+    '$case: $expected.status',
+    async ({ text, haiku, jev, expected }) => {
+      const judge: Judge = () =>
+        jev === 'fails'
+          ? Promise.reject(new Error('timed out'))
+          : Promise.resolve(jev)
+      const model: Model = () =>
+        Promise.resolve(
+          JSON.stringify({ verdict: haiku.status, reasons: haiku.reasons }),
+        )
+      expect(await decide(clean(text), [model], [judge])).toEqual(expected)
+    },
+  )
+
+  it.each(fixtures.filter((f) => f.lexicon || f.injection))(
+    'never asks Jev about $text',
+    async ({ text }) => {
+      let asked = false
+      const judge: Judge = () => {
+        asked = true
+        return yes(text)
+      }
+      await decide(clean(text), [answers('approved')], [judge])
+      expect(asked).toBe(false)
+    },
+  )
+
+  it('gives Jev the note as it is', async () => {
+    const seen: Array<string> = []
+    const judge: Judge = (note) => {
+      seen.push(note)
+      return yes(note)
+    }
+    await decide('Hi "you" ✨ مرحبا', [answers('approved')], [judge])
+    expect(seen).toEqual(['Hi "you" ✨ مرحبا'])
+  })
+
+  it('needs every judge to say yes', async () => {
+    const no: Judge = () => Promise.resolve({ genuine: 0.95, kind: 0.1 })
+    expect(
+      (await decide('You’re lovely.', [answers('approved')], [yes, no])).status,
+    ).toBe('needs_review')
+  })
+
+  it('still retries when Haiku fails, whatever Jev says', async () => {
+    await expect(decide('You’re lovely.', [failing], [yes])).rejects.toThrow(
+      'HTTP 502',
+    )
+  })
+
+  it('lets Haiku decide alone when there are no judges', async () => {
+    expect(await decide('You’re lovely.', [answers('approved')], [])).toEqual({
+      status: 'approved',
+      reasons: [],
+    })
   })
 })
 
