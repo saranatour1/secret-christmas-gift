@@ -1,5 +1,5 @@
 // Paintings behind the page: daisies, blue flowers, cats and ducklings, in a
-// soft, warm, storybook style.
+// soft, warm, storybook style. Painted by scripts/paint/paint.ts.
 import autumnPaw from '../assets/backgrounds/autumn-paw.webp?url'
 import blueFlowers from '../assets/backgrounds/blue-flowers.webp?url'
 import duckling from '../assets/backgrounds/duckling.webp?url'
