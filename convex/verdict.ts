@@ -20,8 +20,13 @@ export const MODELS: Array<string> = ['anthropic/claude-haiku-5.5']
  */
 export const JUDGES: Array<string> = ['typesafe/jev-1.13']
 
-/** How sure a judge must be, from 0 to 1, for its answer to count as yes. */
-export const JUDGE_YES = 0.7
+/**
+ * How sure a judge must be, from 0 to 1, for each answer to count as yes.
+ * Jev is sure about kindness, but scores plainly kind notes as low as 0.54 on
+ * genuine, and spam, ads and gibberish at 0.16 or less, so genuine is given a
+ * lower bar. The models must approve the note as well.
+ */
+export const JUDGE_YES: Judgement = { genuine: 0.4, kind: 0.7 }
 
 /** The questions each judge answers about a note, as Decisions questions. */
 export const JUDGE_QUESTIONS = {
@@ -227,7 +232,10 @@ export function withJudgements(
     return verdict.status === 'approved' ? review : verdict
   }
   const yes = judgements.every(
-    (j) => j !== undefined && j.genuine >= JUDGE_YES && j.kind >= JUDGE_YES,
+    (j) =>
+      j !== undefined &&
+      j.genuine >= JUDGE_YES.genuine &&
+      j.kind >= JUDGE_YES.kind,
   )
   if (verdict.status === 'approved') return yes ? verdict : review
   return yes ? review : verdict
@@ -253,9 +261,25 @@ export async function decide(
     Promise.all(models.map((model) => model(prompt))),
     Promise.all(
       judges.map((judge) =>
-        judge(text).catch((): Judgement | undefined => undefined),
+        judge(text).catch((error: unknown): Judgement | undefined => {
+          // Logged, so notes held back by a failing judge can be traced.
+          console.warn('A judge failed, so the note goes to review:', error)
+          return undefined
+        }),
       ),
     ),
   ])
-  return withJudgements(combine(replies.map(parseVerdict)), judgements)
+  const verdicts = replies.map(parseVerdict)
+  const verdict = withJudgements(combine(verdicts), judgements)
+  // How each model and judge saw the note, never its words, so the
+  // thresholds can be tuned from the logs.
+  console.log(
+    'Note check:',
+    JSON.stringify({
+      verdict: verdict.status,
+      models: verdicts.map((x) => x.status),
+      judges: judgements,
+    }),
+  )
+  return verdict
 }

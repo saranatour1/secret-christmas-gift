@@ -162,6 +162,22 @@ describe('decide with Jev', () => {
     ).toBe('needs_review')
   })
 
+  // Jev's scores for real notes on the dev deployment.
+  it.each([
+    { genuine: 0.54, kind: 0.97, status: 'approved' },
+    { genuine: 0.73, kind: 0.98, status: 'approved' },
+    { genuine: 0.16, kind: 0.97, status: 'needs_review' },
+    { genuine: 0.95, kind: 0.6, status: 'needs_review' },
+  ])(
+    'with Haiku approving, Jev at genuine $genuine and kind $kind: $status',
+    async ({ genuine, kind, status }) => {
+      const jev: Judge = () => Promise.resolve({ genuine, kind })
+      expect(
+        (await decide('You’re lovely.', [answers('approved')], [jev])).status,
+      ).toBe(status)
+    },
+  )
+
   it('still retries when Haiku fails, whatever Jev says', async () => {
     await expect(decide('You’re lovely.', [failing], [yes])).rejects.toThrow(
       'HTTP 502',
