@@ -71,12 +71,12 @@ export const BACKGROUNDS: ReadonlyArray<Background> = [
   {
     key: 'duckling',
     url: duckling,
-    position: '50% 45%',
+    position: '50% 42%',
   },
   {
     key: 'frog-hat-duckling',
     url: frogHatDuckling,
-    position: '50% 50%',
+    position: '42% 44%',
   },
 ]
 
