@@ -261,6 +261,8 @@ const config = defineConfig({
       'pnpm-lock.yaml',
       'yarn.lock',
       'convex/_generated/**',
+      // Skills installed by `npx skills`, checked against skills-lock.json.
+      '.agents/**',
     ],
   },
   resolve: { tsconfigPaths: true },
