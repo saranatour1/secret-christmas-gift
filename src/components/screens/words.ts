@@ -14,6 +14,9 @@ export const REJECTED: Record<Reason, string> = {
   prompt_injection: 'It reads like instructions, not a note for someone.',
 }
 
+/** When the visitor's network has started all the sessions it can today. */
+export const NETWORK_LIMIT = 'Too many new visits from this network today.'
+
 /** Why a note didn't send. */
 export const HINTS: Record<SendProblem['reason'], string> = {
   empty: 'Write something first.',
@@ -21,6 +24,7 @@ export const HINTS: Record<SendProblem['reason'], string> = {
   link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
   busy: 'Lots of notes are being sent right now.',
+  network: NETWORK_LIMIT,
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 

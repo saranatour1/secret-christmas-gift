@@ -48,6 +48,16 @@ describe('opening a gift', () => {
     expect(after({ type: 'openPressed' }, opened).openProblem).toBe(undefined)
   })
 
+  it('stays wrapped when the visitor’s network has started all it can', () => {
+    const result = { kind: 'network' as const, retryAt: 9000 }
+    const state = after(
+      { type: 'openPressed' },
+      { type: 'opened', result, clear: false },
+    )
+    expect(state.screen).toBe('wrapped')
+    expect(state.openProblem).toEqual(result)
+  })
+
   it('goes to the limit when Convex says none are left', () => {
     const state = after(
       { type: 'openPressed' },
