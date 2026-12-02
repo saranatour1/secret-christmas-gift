@@ -86,13 +86,20 @@ describe('starting a session', () => {
     ).rejects.toMatchObject({ data: { kind: 'Forbidden' } })
   })
 
-  it('is refused while the deployment has no key or salt', async () => {
-    const t = setup()
-    vi.stubEnv('SESSION_MINT_KEY', '')
-    await expect(
-      t.mutation(api.auth.signInAnonymously, { key: '' }),
-    ).rejects.toMatchObject({ data: { kind: 'NotConfigured' } })
-  })
+  it.each([
+    [['SESSION_MINT_KEY']],
+    [['IP_HASH_SALT']],
+    [['SESSION_MINT_KEY', 'IP_HASH_SALT']],
+  ])(
+    'is refused while the deployment has no %j, naming it',
+    async (missing) => {
+      const t = setup()
+      for (const name of missing) vi.stubEnv(name, '')
+      await expect(
+        t.mutation(api.auth.signInAnonymously, { key: KEY }),
+      ).rejects.toMatchObject({ data: { kind: 'NotConfigured', missing } })
+    },
+  )
 })
 
 describe('who is asking', () => {

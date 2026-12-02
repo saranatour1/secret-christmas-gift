@@ -41,7 +41,13 @@ export const refresh = convexUrl
  */
 export async function start(request: Request) {
   const key = process.env.SESSION_MINT_KEY
-  if (!convexUrl || !key) return reply(503)
+  if (!convexUrl || !key) {
+    console.error(
+      'Sessions are off: the Worker has no',
+      convexUrl ? 'SESSION_MINT_KEY secret' : 'VITE_CONVEX_URL at build time',
+    )
+    return reply(503)
+  }
   if (!isTrustedOrigin(request)) return reply(403)
 
   const body: unknown = await request.json().catch(() => ({}))
