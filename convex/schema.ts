@@ -4,8 +4,9 @@ import { v } from 'convex/values'
 import { vNoteStatus, vReason } from './verdict'
 
 /**
- * One card in a deck. Decks deal notes; image and message cards are from
- * before notes and are dropped the next time that deck is dealt from.
+ * One card in a deck, from before decks kept only recent notes. Image and
+ * message cards are older still. Decks are rewritten without them the next
+ * time that visitor opens a gift.
  */
 export const deckEntry = v.union(
   v.object({ note: v.id('notes') }),
@@ -14,6 +15,14 @@ export const deckEntry = v.union(
 )
 
 export default defineSchema({
+  // One per anonymous session (see auth.ts). Notes, decks and daily limits
+  // are keyed on `visitorId`: the user's own ID, or, for a visitor from
+  // before sessions, the random ID their browser used to send.
+  users: defineTable({
+    visitorId: v.string(),
+    /** A keyed hash of the IP address the session was started from. */
+    ipHash: v.optional(v.string()),
+  }).index('by_visitor', ['visitorId']),
   // Pictures uploaded with scripts/add-gift-images.sh. Gifts are notes now,
   // so these are no longer dealt.
   images: defineTable({
@@ -30,8 +39,8 @@ export default defineSchema({
     /** Upvotes minus downvotes. */
     score: v.optional(v.number()),
     /**
-     * The writer's random browser ID, so they never get their own note. It's
-     * never shown. The sayings have none.
+     * The writer's visitor ID (see users), so they never get their own note.
+     * It's never shown. The sayings have none.
      */
     visitorId: v.optional(v.string()),
     /**
@@ -42,18 +51,30 @@ export default defineSchema({
     status: v.optional(vNoteStatus),
     /** Why a rejected note was rejected. */
     reasons: v.optional(v.array(vReason)),
-  }).index('by_status', ['status']),
-  // Each visitor's own state: their shuffled deck of notes and their votes.
-  // Visitors are anonymous: `visitorId` is a random ID kept in their
-  // browser. Their daily limits are kept by the rate limiter component.
+    /**
+     * A random number from 0 to 1 that orders notes randomly, so a gift can
+     * be picked from a small random sample instead of reading every note.
+     * Notes from before it get one the next time a gift is opened. A written
+     * note has -1, outside the order, until the AI check approves it.
+     */
+    rand: v.optional(v.number()),
+  })
+    .index('by_status', ['status'])
+    .index('by_rand', ['rand'])
+    .index('by_writer', ['visitorId']),
+  // Each visitor's own state: the notes they've had lately, and their votes.
+  // Visitors are anonymous: `visitorId` comes from their session (see
+  // users). Their daily limits are kept by the rate limiter component.
   decks: defineTable({
     visitorId: v.string(),
-    /** Still to come, in order. */
-    upcoming: v.array(deckEntry),
-    /** Handed out in this round. */
-    seen: v.array(deckEntry),
+    /** Their latest notes, oldest first, at most RECENT_MAX (see deck.ts). */
+    recent: v.optional(v.array(v.id('notes'))),
     /** This visitor's votes: 1 up, -1 down. */
     votes: v.optional(v.record(v.id('notes'), v.number())),
+    // From before decks kept only recent notes, when they held every card
+    // still to come and every card seen this round. Cleared on next use.
+    upcoming: v.optional(v.array(deckEntry)),
+    seen: v.optional(v.array(deckEntry)),
     // From before the rate limiter, when decks counted each day's gifts and
     // notes. No longer written; kept so existing decks still validate.
     timeZone: v.optional(v.string()),

@@ -17,6 +17,7 @@ import {
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { messages } from './messages'
 import { HIDE_AT_SCORE } from './moderation'
+import { visitorOf } from './users'
 import {
   JUDGES,
   JUDGE_QUESTIONS,
@@ -42,7 +43,10 @@ const pool = new Workpool(components.noteCheckPool, {
   defaultRetryBehavior: { maxAttempts: 4, initialBackoffMs: 2000, base: 2 },
 })
 
-/** Saves a new note as pending and queues its check. */
+/**
+ * Saves a new note as pending and queues its check. Until it's approved it
+ * sits outside the random order gifts are sampled from (see gifts.ts).
+ */
 export async function submitNote(
   ctx: MutationCtx,
   note: { text: string; visitorId: string },
@@ -52,6 +56,7 @@ export async function submitNote(
     views: 0,
     score: 0,
     status: 'pending',
+    rand: -1,
   })
   await queueCheck(ctx, noteId)
   return noteId
@@ -86,7 +91,7 @@ export async function comfortFor(
  * who seems to be struggling comes with a kind note for them.
  */
 export const status = query({
-  args: { visitorId: v.string(), noteId: v.id('notes') },
+  args: { noteId: v.id('notes') },
   returns: v.union(
     v.object({
       status: v.union(
@@ -98,7 +103,8 @@ export const status = query({
     v.object({ status: v.literal('rejected'), reasons: v.array(vReason) }),
     v.object({ status: v.literal('distress'), comfort: v.string() }),
   ),
-  handler: async (ctx, { visitorId, noteId }) => {
+  handler: async (ctx, { noteId }) => {
+    const visitorId = await visitorOf(ctx)
     const note = await ctx.db.get(noteId)
     if (!note || note.visitorId !== visitorId) {
       throw new ConvexError('That note is gone')
@@ -144,9 +150,10 @@ export const pendingText = internalQuery({
 })
 
 /**
- * Saves a check's verdict. A check that failed after its retries, or was
- * canceled, leaves the note for a person to review. A note from a writer in
- * distress is never given out, and its words aren't kept.
+ * Saves a check's verdict. An approved note joins the random order gifts
+ * are sampled from. A check that failed after its retries, or was canceled,
+ * leaves the note for a person to review. A note from a writer in distress is
+ * never given out, and its words aren't kept.
  */
 export const checked = internalMutation({
   args: vOnCompleteValidator(v.object({ noteId: v.id('notes') })),
@@ -162,7 +169,11 @@ export const checked = internalMutation({
       note._id,
       verdict.status === 'distress'
         ? { status: 'distress', reasons: [], text: '' }
-        : { status: verdict.status, reasons: verdict.reasons },
+        : {
+            status: verdict.status,
+            reasons: verdict.reasons,
+            rand: verdict.status === 'approved' ? Math.random() : -1,
+          },
     )
     return null
   },
@@ -183,7 +194,7 @@ export const checkOlderNotes = internalMutation({
       .take(200)
     const written = older.filter((n) => n.visitorId !== undefined)
     for (const note of written) {
-      await ctx.db.patch(note._id, { status: 'pending' })
+      await ctx.db.patch(note._id, { status: 'pending', rand: -1 })
       await queueCheck(ctx, note._id)
     }
     return written.length

@@ -15,11 +15,14 @@ import {
 } from '../gifts'
 import type { Note, Opened, Sent, Today } from '../gifts'
 import type { Reason } from '../../convex/verdict'
+import { pickBackground } from '../gifts/backgrounds'
+import type { Background } from '../gifts/backgrounds'
 import { pickScene, timeOfDay } from '../gifts/scenes'
 import type { Scene, TimeOfDay } from '../gifts/scenes'
 import { FrostyWindow } from './FrostyWindow'
 import { Garland } from './Garland'
 import { GiftTag } from './GiftTag'
+import { PhotoBackground } from './PhotoBackground'
 import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
@@ -65,6 +68,7 @@ const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
   link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
+  busy: 'Lots of notes are being sent right now.',
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
@@ -90,11 +94,12 @@ export function SecretGift() {
   })
   const [time, setTime] = useState<TimeOfDay>()
   const [scene, setScene] = useState<Scene>()
+  const [background, setBackground] = useState<Background>()
   const [note, setNote] = useState<Note>()
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
-  const [openFailed, setOpenFailed] = useState(false)
+  const [openHint, setOpenHint] = useState('')
   const [sending, setSending] = useState(false)
   const [sentNote, setSentNote] = useState('')
   const [reviewed, setReviewed] = useState(true)
@@ -106,10 +111,12 @@ export function SecretGift() {
   const firstScreen = useRef(true)
 
   // The scene follows the visitor's own clock, so it's picked in the browser.
+  // The background is random, so it's picked there too, after hydration.
   useEffect(() => {
     const t = timeOfDay(new Date().getHours())
     setTime(t)
     setScene(pickScene(t))
+    setBackground(pickBackground())
     let live = true
     void loadToday().then((c) => {
       if (live) setCounts(c)
@@ -148,8 +155,14 @@ export function SecretGift() {
 
   function opened() {
     void opening.current?.then((result) => {
-      setOpenFailed(result.kind === 'error')
-      if (result.kind === 'error') {
+      setOpenHint(
+        result.kind === 'error'
+          ? "Couldn't open it just now. Try again in a moment."
+          : result.kind === 'busy'
+            ? `Lots of gifts are being opened right now. Try again in ${waitFor(result.retryAt - Date.now())}.`
+            : '',
+      )
+      if (result.kind === 'error' || result.kind === 'busy') {
         setScreen('wrapped')
         return
       }
@@ -179,6 +192,7 @@ export function SecretGift() {
       return
     }
     if (time) setScene((s) => pickScene(time, s?.key))
+    setBackground((b) => pickBackground(b?.key))
     setScreen('wrapped')
   }
 
@@ -211,7 +225,11 @@ export function SecretGift() {
       return
     }
     if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
-    setHint(HINTS[result.reason])
+    setHint(
+      'retryAt' in result
+        ? `${HINTS[result.reason]} Try again in ${waitFor(result.retryAt - Date.now())}.`
+        : HINTS[result.reason],
+    )
   }
 
   /**
@@ -262,6 +280,7 @@ export function SecretGift() {
 
   return (
     <main className="table-top relative flex min-h-screen flex-col overflow-hidden text-ink">
+      <PhotoBackground background={background} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-[background] duration-700"
@@ -293,9 +312,7 @@ export function SecretGift() {
                   aria-live="polite"
                   className="mt-1 text-[15px] leading-[22px] text-muted"
                 >
-                  {openFailed
-                    ? "Couldn't open it just now. Try again in a moment."
-                    : 'Tap the box to open it.'}
+                  {openHint || 'Tap the box to open it.'}
                 </p>
               </div>
               <button type="button" className="btn" onClick={startWriting}>

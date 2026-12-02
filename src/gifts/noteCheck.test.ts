@@ -1,6 +1,7 @@
 // The AI check end to end on a local Convex backend (convex-test), with the
 // Convex AI Gateway out of reach, as it is in tests.
 import { convexTest } from 'convex-test'
+import authTest from '@convex-dev/auth/test'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -11,19 +12,44 @@ import schema from '../../convex/schema'
 
 const modules = import.meta.glob('../../convex/**/*.ts')
 
-const writer = { visitorId: 'writer', localMidnight: 0 }
+const KEY = 'worker-key'
 
 const setup = () => {
   const t = convexTest(schema, modules)
+  authTest.registerCore(t)
   rateLimiterTest.register(t)
   workpoolTest.register(t, 'noteCheckPool')
   return t
 }
 
 type Backend = ReturnType<typeof setup>
+type Session = ReturnType<Backend['withIdentity']>
+
+const sessions = new WeakMap<Backend, Map<string, Session>>()
+
+/** `name`'s session on this backend, started the first time it's needed. */
+const as = async (t: Backend, name: string) => {
+  let named = sessions.get(t)
+  if (!named) sessions.set(t, (named = new Map()))
+  let session = named.get(name)
+  if (!session) {
+    const { tokens } = await t.mutation(api.auth.signInAnonymously, {
+      key: KEY,
+    })
+    session = t.withIdentity(authTest.sessionIdentity(tokens))
+    named.set(name, session)
+  }
+  return session
+}
+
+/** The writer's view of where their note is. */
+const checkOf = async (t: Backend, noteId: Id<'notes'>, name = 'writer') =>
+  (await as(t, name)).query(api.noteCheck.status, { noteId })
 
 const write = async (t: Backend, text: string) => {
-  const sent = await t.mutation(api.gifts.writeNote, { ...writer, text })
+  const sent = await (
+    await as(t, 'writer')
+  ).mutation(api.gifts.writeNote, { localMidnight: 0, text })
   if (!sent.ok || sent.status !== 'pending') throw new Error('Not pending')
   return sent.noteId
 }
@@ -83,11 +109,10 @@ const gateway = (reply: {
 const dealt = async (t: Backend) => {
   const texts = new Set<string>()
   for (let i = 0; i < 150; i++) {
-    const opened = await t.mutation(api.gifts.openNext, {
-      visitorId: `reader-${i}`,
-      localMidnight: 0,
-    })
-    if (opened.kind === 'note') texts.add(opened.text)
+    const opened = await (
+      await as(t, `reader-${i}`)
+    ).mutation(api.gifts.openNext, { localMidnight: 0 })
+    texts.add(opened.text)
   }
   return texts
 }
@@ -95,10 +120,14 @@ const dealt = async (t: Backend) => {
 describe('the AI check', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://test.convex.cloud')
+    vi.stubEnv('SESSION_MINT_KEY', KEY)
+    vi.stubEnv('IP_HASH_SALT', 'salt')
   })
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('saves a new note as pending, cleaned, and never deals it', async () => {
@@ -109,9 +138,7 @@ describe('the AI check', () => {
       status: 'pending',
     })
     expect(await dealt(t)).not.toContain('You’re doing great.')
-    expect(
-      await t.query(api.noteCheck.status, { visitorId: 'writer', noteId }),
-    ).toEqual({
+    expect(await checkOf(t, noteId)).toEqual({
       status: 'pending',
     })
   })
@@ -134,9 +161,7 @@ describe('the AI check', () => {
       kind: 'success',
       returnValue: { status: 'rejected', reasons: ['mean'] },
     })
-    expect(
-      await t.query(api.noteCheck.status, { visitorId: 'writer', noteId }),
-    ).toEqual({
+    expect(await checkOf(t, noteId)).toEqual({
       status: 'rejected',
       reasons: ['mean'],
     })
@@ -226,10 +251,7 @@ describe('the AI check', () => {
       text: '',
       status: 'distress',
     })
-    const status = await t.query(api.noteCheck.status, {
-      visitorId: 'writer',
-      noteId,
-    })
+    const status = await checkOf(t, noteId)
     expect(status).toEqual({
       status: 'distress',
       comfort: expect.stringMatching(/\S/),
@@ -238,8 +260,10 @@ describe('the AI check', () => {
 
   it('answers clear distress at once, without saving or counting it', async () => {
     const t = setup()
-    const sent = await t.mutation(api.gifts.writeNote, {
-      ...writer,
+    const sent = await (
+      await as(t, 'writer')
+    ).mutation(api.gifts.writeNote, {
+      localMidnight: 0,
       text: 'I want to die.',
     })
     expect(sent).toEqual({
@@ -254,9 +278,27 @@ describe('the AI check', () => {
   it('shows a note’s check only to its writer', async () => {
     const t = setup()
     const noteId = await write(t, 'You’re doing great.')
-    await expect(
-      t.query(api.noteCheck.status, { visitorId: 'reader', noteId }),
-    ).rejects.toThrow('That note is gone')
+    await expect(checkOf(t, noteId, 'reader')).rejects.toThrow(
+      'That note is gone',
+    )
+  })
+
+  it('keeps a note out of the random order until it is approved', async () => {
+    const t = setup()
+    gateway({
+      chat: '{"status":"approved","reasons":[]}',
+      decisions: { genuine: 0.9, kind: 0.9 },
+    })
+    const noteId = await write(t, 'You are doing great.')
+    const randOf = () => t.run(async (ctx) => (await ctx.db.get(noteId))?.rand)
+    expect(await randOf()).toBe(-1)
+    await finish(t, noteId, {
+      kind: 'success',
+      returnValue: { status: 'approved', reasons: [] },
+    })
+    const rand = await randOf()
+    expect(rand).toBeGreaterThanOrEqual(0)
+    expect(rand).toBeLessThan(1)
   })
 
   it('queues notes from before checks', async () => {

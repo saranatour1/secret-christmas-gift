@@ -1,10 +1,12 @@
 import { ConvexHttpClient } from 'convex/browser'
+import { isRateLimitError } from '@convex-dev/rate-limiter'
 
 import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
 import { messages } from '../../convex/messages'
 import type { Reason } from '../../convex/verdict'
+import { asVisitor } from '../session/client'
 
 /** An opened note. Without Convex it has no `id`, so it can't be voted on. */
 export type Note = {
@@ -17,11 +19,13 @@ export type Note = {
 
 /**
  * `nextGiftAt` is when the next gift is ready, when none are left today.
- * `error` means Convex couldn't open one, so nothing was used up.
+ * `busy` means too many people are starting sessions right now, until
+ * `retryAt`. `error` means Convex couldn't open one. Neither used one up.
  */
 export type Opened =
   | { kind: 'note'; note: Note; giftsLeft: number; nextGiftAt?: number }
   | { kind: 'limit'; nextGiftAt: number }
+  | { kind: 'busy'; retryAt: number }
   | { kind: 'error' }
 
 export type Today = {
@@ -33,17 +37,19 @@ export type Today = {
 /**
  * A note that was sent is pending until the AI check reads it. A note that
  * reads as its writer struggling isn't sent: it comes back with a kind note.
+ * `limit` is the visitor's daily limit, and `busy` the limit on everyone's
+ * notes together, on AI checks, or on new sessions; both say when to try
+ * again.
  */
 export type Sent =
   | { ok: true; status: 'pending'; noteId: Id<'notes'>; notesLeft: number }
   | { ok: true; status: 'distress'; comfort: string; notesLeft: number }
+  | { ok: false; reason: 'limit' | 'busy'; retryAt: number }
   | {
       ok: false
-      reason: 'limit' | 'empty' | 'too-long' | 'link' | 'offline'
+      reason: 'empty' | 'too-long' | 'link' | 'offline'
       notesLeft?: number
     }
-
-const VISITOR_KEY = 'secret-gift-visitor'
 
 let client: ConvexHttpClient | null | undefined
 
@@ -55,12 +61,14 @@ function convex() {
   return client
 }
 
-/** The visitor's ID, and their local midnight today, when their days start. */
+/** The visitor's local midnight today, when their days start. */
 function visitor() {
-  return {
-    visitorId: visitorId(),
-    localMidnight: new Date().setHours(0, 0, 0, 0),
-  }
+  return { localMidnight: new Date().setHours(0, 0, 0, 0) }
+}
+
+/** Runs `call` with the visitor's session: see session/client.ts. */
+function asThem<T>(c: ConvexHttpClient, call: () => Promise<T>) {
+  return asVisitor((token) => c.setAuth(token), call)
 }
 
 /** A wait in milliseconds as the time it ends, or undefined for no wait. */
@@ -73,9 +81,8 @@ export async function today(): Promise<Today> {
   const c = convex()
   if (!c) return { giftsLeft: GIFTS_PER_DAY, notesLeft: NOTES_PER_DAY }
   try {
-    const { giftsLeft, notesLeft, nextGiftIn } = await c.query(
-      api.gifts.today,
-      visitor(),
+    const { giftsLeft, notesLeft, nextGiftIn } = await asThem(c, () =>
+      c.query(api.gifts.today, visitor()),
     )
     return { giftsLeft, notesLeft, nextGiftAt: readyAt(nextGiftIn) }
   } catch {
@@ -92,10 +99,9 @@ export async function openGift(): Promise<Opened> {
   const c = convex()
   if (!c) return randomSaying()
   try {
-    const opened = await c.mutation(api.gifts.openNext, visitor())
-    if (opened.kind === 'limit') {
-      return { kind: 'limit', nextGiftAt: Date.now() + opened.nextGiftIn }
-    }
+    const opened = await asThem(c, () =>
+      c.mutation(api.gifts.openNext, visitor()),
+    )
     const { id, text, views, score, myVote, giftsLeft, nextGiftIn } = opened
     return {
       kind: 'note',
@@ -103,8 +109,12 @@ export async function openGift(): Promise<Opened> {
       giftsLeft,
       nextGiftAt: readyAt(nextGiftIn),
     }
-  } catch {
-    return { kind: 'error' }
+  } catch (error) {
+    if (!isRateLimitError(error)) return { kind: 'error' }
+    const retryAt = Date.now() + error.data.retryAfter
+    return error.data.name === 'draw_session'
+      ? { kind: 'limit', nextGiftAt: retryAt }
+      : { kind: 'busy', retryAt }
   }
 }
 
@@ -113,9 +123,14 @@ export async function writeNote(text: string): Promise<Sent> {
   const c = convex()
   if (!c) return { ok: false, reason: 'offline' }
   try {
-    return await c.mutation(api.gifts.writeNote, { ...visitor(), text })
-  } catch {
-    return { ok: false, reason: 'offline' }
+    return await asThem(c, () =>
+      c.mutation(api.gifts.writeNote, { ...visitor(), text }),
+    )
+  } catch (error) {
+    if (!isRateLimitError(error)) return { ok: false, reason: 'offline' }
+    const retryAt = Date.now() + error.data.retryAfter
+    const reason = error.data.name === 'submit_session' ? 'limit' : 'busy'
+    return { ok: false, reason, retryAt }
   }
 }
 
@@ -130,10 +145,7 @@ export async function checkNote(noteId: Id<'notes'>): Promise<Checked> {
   const c = convex()
   if (!c) return { status: 'pending' }
   try {
-    return await c.query(api.noteCheck.status, {
-      visitorId: visitorId(),
-      noteId,
-    })
+    return await asThem(c, () => c.query(api.noteCheck.status, { noteId }))
   } catch {
     return { status: 'pending' }
   }
@@ -143,7 +155,7 @@ export async function checkNote(noteId: Id<'notes'>): Promise<Checked> {
 export function vote(noteId: Id<'notes'>, value: 1 | 0 | -1) {
   const c = convex()
   if (!c) return Promise.reject(new Error('Convex is not configured'))
-  return c.mutation(api.gifts.vote, { visitorId: visitorId(), noteId, value })
+  return asThem(c, () => c.mutation(api.gifts.vote, { noteId, value }))
 }
 
 /** Without Convex, a random saying, so nobody leaves empty-handed. */
@@ -153,19 +165,5 @@ function randomSaying(): Opened {
     kind: 'note',
     note: { text, score: 0, myVote: 0 },
     giftsLeft: GIFTS_PER_DAY,
-  }
-}
-
-/** A random ID kept in this browser, so the visitor keeps their own deck. */
-function visitorId() {
-  try {
-    const saved = localStorage.getItem(VISITOR_KEY)
-    if (saved) return saved
-    const id = crypto.randomUUID()
-    localStorage.setItem(VISITOR_KEY, id)
-    return id
-  } catch {
-    // Storage is blocked: a fresh deck, so a random gift.
-    return crypto.randomUUID()
   }
 }

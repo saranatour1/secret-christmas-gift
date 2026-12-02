@@ -1,26 +1,30 @@
 import { ConvexError, v } from 'convex/values'
-import type { Infer } from 'convex/values'
 
 import { internalMutation, mutation, query } from './_generated/server'
-import type { QueryCtx } from './_generated/server'
-import type { Id } from './_generated/dataModel'
+import type { MutationCtx, QueryCtx } from './_generated/server'
+import type { Doc, Id } from './_generated/dataModel'
 import { NOTE_MAX_LENGTH } from './daily'
-import { deal } from './deck'
+import { choose } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import { dealableFor, hasLink } from './moderation'
 import { comfortFor, submitNote } from './noteCheck'
 import { signalsDistress } from './distress'
+import { visitorOf } from './users'
 import { clean } from './verdict'
-import type { deckEntry } from './schema'
 
-type Entry = Infer<typeof deckEntry>
+/** How many notes one gift open reads, at most per try. */
+const SAMPLE = 32
+/** How many random samples to try before giving up on finding a note. */
+const TRIES = 3
+/** How many notes from before `rand` to upgrade per gift open. */
+const UPGRADE_BATCH = 500
 
 /**
- * Who is asking: their browser's visitor ID, and their local midnight today
- * (in milliseconds since 1970), which is when their days start.
+ * When the visitor's days start: their local midnight today, in milliseconds
+ * since 1970. Who they are comes from their session: see users.ts.
  */
-const visitor = { visitorId: v.string(), localMidnight: v.number() }
+const visitor = { localMidnight: v.number() }
 
 /**
  * Gifts and notes the visitor has left today, and how long until their next
@@ -33,10 +37,10 @@ export const today = query({
     notesLeft: v.number(),
     nextGiftIn: v.number(),
   }),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
-    const notes = await left(ctx, 'writeNote', visitorId, localMidnight)
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
+    const notes = await left(ctx, 'submit_session', visitorId, localMidnight)
     return {
       giftsLeft: gifts.count,
       notesLeft: notes.count,
@@ -48,65 +52,55 @@ export const today = query({
 /**
  * Opens the visitor's next gift: a note from their own shuffled deck of every
  * note. Nothing repeats until they've seen them all. Counts toward their daily
- * limit, and toward the note's views.
+ * limit, and toward the note's views. Over the limit, it throws the rate
+ * limiter's error: see limits.ts.
  */
 export const openNext = mutation({
   args: visitor,
-  returns: v.union(
-    v.object({
-      kind: v.literal('note'),
-      id: v.id('notes'),
-      text: v.string(),
-      views: v.number(),
-      score: v.number(),
-      myVote: v.number(),
-      giftsLeft: v.number(),
-      nextGiftIn: v.number(),
-    }),
-    v.object({ kind: v.literal('limit'), nextGiftIn: v.number() }),
-  ),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
-    const allowed = await rateLimiter.limit(ctx, 'openGift', {
+  returns: v.object({
+    kind: v.literal('note'),
+    id: v.id('notes'),
+    text: v.string(),
+    views: v.number(),
+    score: v.number(),
+    myVote: v.number(),
+    giftsLeft: v.number(),
+    nextGiftIn: v.number(),
+  }),
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
+    await rateLimiter.limit(ctx, 'draw_session', {
       key: visitorId,
-      config: dailyLimit('openGift', localMidnight),
+      config: dailyLimit('draw_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return {
-        kind: 'limit' as const,
-        nextGiftIn: Math.ceil(allowed.retryAfter),
-      }
-    }
 
-    // The sayings in messages.ts join the notes the first time a gift is
-    // opened, so there's always something to give.
-    let notes = await ctx.db.query('notes').collect()
-    if (!notes.some((n) => n.visitorId === undefined)) {
-      for (const text of messages) {
-        await ctx.db.insert('notes', { text, views: 0, score: 0 })
-      }
-      notes = await ctx.db.query('notes').collect()
-    }
-    // Not their own notes, nor ones voted down: see moderation.ts.
+    await addSayings(ctx)
+    await upgradeNotes(ctx)
+
+    // A random sample of notes, less the visitor's own and ones voted down
+    // (see moderation.ts), then one they haven't had lately (see deck.ts).
     const deck = await deckOf(ctx, visitorId)
-    notes = dealableFor(notes, visitorId, deck?.votes)
-
-    const dealt = deal(
-      { upcoming: deck?.upcoming ?? [], seen: deck?.seen ?? [] },
-      notes.map((n): Entry => ({ note: n._id })),
-      keyOf,
-    )
-    const next = dealt && 'note' in dealt.next ? dealt.next.note : undefined
-    const note = notes.find((n) => n._id === next)
-    if (!dealt || !note) throw new Error('No note to deal')
+    let picked: ReturnType<typeof choose<Doc<'notes'>>>
+    for (let i = 0; i < TRIES && !picked; i++) {
+      const sample = dealableFor(await sampleNotes(ctx), visitorId, deck?.votes)
+      picked = choose(sample, recentOf(deck))
+    }
+    if (!picked) throw new Error('No note to deal')
+    const { note, recent } = picked
 
     const views = (note.views ?? 0) + 1
     await ctx.db.patch(note._id, { views })
-    const cards = { upcoming: dealt.upcoming, seen: dealt.seen }
-    if (deck) await ctx.db.patch(deck._id, cards)
-    else await ctx.db.insert('decks', { visitorId, ...cards })
+    const remembered = recent as Array<Id<'notes'>>
+    if (deck) {
+      await ctx.db.patch(deck._id, {
+        recent: remembered,
+        upcoming: undefined,
+        seen: undefined,
+      })
+    } else await ctx.db.insert('decks', { visitorId, recent: remembered })
 
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
     return {
       kind: 'note' as const,
       id: note._id,
@@ -123,8 +117,10 @@ export const openNext = mutation({
 /**
  * Adds an anonymous note to every other visitor's pool once the AI check
  * approves it (see noteCheck.ts). Nobody sees who wrote it. Counts toward the
- * visitor's daily limit for notes. A note that reads as its writer struggling
- * is never saved or counted: the writer gets support and a kind note instead.
+ * visitor's daily limit for notes, toward everyone's together, and toward
+ * the AI check's budget. Over any of them, it throws the rate limiter's
+ * error: see limits.ts. A note that reads as its writer struggling is never
+ * saved or counted: the writer gets support and a kind note instead.
  */
 export const writeNote = mutation({
   args: { ...visitor, text: v.string() },
@@ -144,7 +140,6 @@ export const writeNote = mutation({
     v.object({
       ok: v.literal(false),
       reason: v.union(
-        v.literal('limit'),
         v.literal('empty'),
         v.literal('too-long'),
         v.literal('link'),
@@ -152,11 +147,16 @@ export const writeNote = mutation({
       notesLeft: v.number(),
     }),
   ),
-  handler: async (ctx, { visitorId, localMidnight, text }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { localMidnight, text }) => {
+    const visitorId = await visitorOf(ctx)
     const note = clean(text).trim()
     if (signalsDistress(note)) {
-      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      const { count } = await left(
+        ctx,
+        'submit_session',
+        visitorId,
+        localMidnight,
+      )
       return {
         ok: true as const,
         status: 'distress' as const,
@@ -173,20 +173,32 @@ export const writeNote = mutation({
           ? ('link' as const)
           : undefined
     if (problem) {
-      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      const { count } = await left(
+        ctx,
+        'submit_session',
+        visitorId,
+        localMidnight,
+      )
       return { ok: false as const, reason: problem, notesLeft: count }
     }
 
-    const allowed = await rateLimiter.limit(ctx, 'writeNote', {
+    await rateLimiter.limit(ctx, 'submit_session', {
       key: visitorId,
-      config: dailyLimit('writeNote', localMidnight),
+      config: dailyLimit('submit_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return { ok: false as const, reason: 'limit' as const, notesLeft: 0 }
-    }
+    await rateLimiter.limit(ctx, 'submit_global', { throws: true })
+
+    await rateLimiter.limit(ctx, 'ai_check_global', { throws: true })
+    await rateLimiter.limit(ctx, 'ai_check_global_daily', { throws: true })
 
     const noteId = await submitNote(ctx, { text: note, visitorId })
-    const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+    const { count } = await left(
+      ctx,
+      'submit_session',
+      visitorId,
+      localMidnight,
+    )
     return {
       ok: true as const,
       status: 'pending' as const,
@@ -202,15 +214,14 @@ export const writeNote = mutation({
  */
 export const vote = mutation({
   args: {
-    visitorId: v.string(),
     noteId: v.id('notes'),
     value: v.union(v.literal(1), v.literal(0), v.literal(-1)),
   },
   returns: v.object({ score: v.number(), myVote: v.number() }),
-  handler: async (ctx, { visitorId, noteId, value }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { noteId, value }) => {
+    const visitorId = await visitorOf(ctx)
     const deck = await deckOf(ctx, visitorId)
-    const opened = deck?.seen.some((e) => 'note' in e && e.note === noteId)
+    const opened = recentOf(deck).includes(noteId)
     if (!deck || !opened) {
       throw new ConvexError('Only notes you have opened can be voted on')
     }
@@ -243,12 +254,6 @@ export const addImage = internalMutation({
   handler: (ctx, args) => ctx.db.insert('images', args),
 })
 
-function checkVisitor(visitorId: string) {
-  if (visitorId.length === 0 || visitorId.length > 64) {
-    throw new ConvexError('Invalid visitor ID')
-  }
-}
-
 function deckOf(ctx: QueryCtx, visitorId: string) {
   return ctx.db
     .query('decks')
@@ -256,7 +261,62 @@ function deckOf(ctx: QueryCtx, visitorId: string) {
     .unique()
 }
 
-function keyOf(entry: Entry) {
-  if ('note' in entry) return entry.note
-  return 'image' in entry ? entry.image : `message:${entry.message}`
+/** The notes a visitor has had lately, including from an older deck. */
+function recentOf(deck: Doc<'decks'> | null): Array<Id<'notes'>> {
+  if (!deck) return []
+  if (deck.recent) return deck.recent
+  return (deck.seen ?? []).flatMap((e) => ('note' in e ? [e.note] : []))
+}
+
+/**
+ * Up to SAMPLE notes, starting at a random point in their random order and
+ * wrapping around to the start. With SAMPLE notes or fewer, that's all of
+ * them.
+ */
+async function sampleNotes(ctx: QueryCtx) {
+  const start = Math.random()
+  const after = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.gte('rand', start))
+    .take(SAMPLE)
+  if (after.length === SAMPLE) return after
+  const before = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.gte('rand', 0).lt('rand', start))
+    .take(SAMPLE - after.length)
+  return [...after, ...before]
+}
+
+/**
+ * Adds the sayings in messages.ts to the notes the first time a gift is
+ * opened, so there's always something to give.
+ */
+async function addSayings(ctx: MutationCtx) {
+  const saying = await ctx.db
+    .query('notes')
+    .withIndex('by_writer', (q) => q.eq('visitorId', undefined))
+    .first()
+  if (saying) return
+  for (const text of messages) {
+    await ctx.db.insert('notes', {
+      text,
+      views: 0,
+      score: 0,
+      rand: Math.random(),
+    })
+  }
+}
+
+/**
+ * Gives notes from before `rand` a place in the random order, a batch at a
+ * time. Until then they can't be sampled. Once every note has one, this is a
+ * single index lookup.
+ */
+async function upgradeNotes(ctx: MutationCtx) {
+  const older = await ctx.db
+    .query('notes')
+    .withIndex('by_rand', (q) => q.eq('rand', undefined))
+    .take(UPGRADE_BATCH)
+  for (const note of older)
+    await ctx.db.patch(note._id, { rand: Math.random() })
 }
