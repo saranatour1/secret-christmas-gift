@@ -51,12 +51,12 @@ export const BACKGROUNDS: ReadonlyArray<Background> = [
   {
     key: 'mountain-cat',
     url: mountainCat,
-    position: '35% 62%',
+    position: '30% 64%',
   },
   {
     key: 'snow-cat',
     url: snowCat,
-    position: '75% 60%',
+    position: '78% 62%',
   },
   {
     key: 'autumn-paw',
