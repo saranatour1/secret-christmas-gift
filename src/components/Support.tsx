@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 
 import { visitorCountry } from '../gifts/country'
 import { helplinesFor, telOf } from '../gifts/helplines'
+import { Button } from './ui/Button'
 
 type Lang = 'en' | 'ar'
 
@@ -127,9 +128,9 @@ export function Support({
         </p>
       </div>
       <div className="mt-4 flex gap-2.5">
-        <button type="button" className="btn flex-1" onClick={onBack}>
+        <Button grow onClick={onBack}>
           {copy.back}
-        </button>
+        </Button>
       </div>
     </section>
   )

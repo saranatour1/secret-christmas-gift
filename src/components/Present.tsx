@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button'
 import { useEffect, useRef } from 'react'
 
 import { OPEN_MS, drawPresent } from '../gifts/present'
@@ -48,8 +49,7 @@ export function Present({
   }, [opening])
 
   return (
-    <button
-      type="button"
+    <Button
       className="present relative z-10 -mt-11 self-center"
       aria-label="Open your gift"
       onClick={onOpen}
@@ -61,6 +61,6 @@ export function Present({
         aria-hidden="true"
         className="block size-[220px]"
       />
-    </button>
+    </Button>
   )
 }

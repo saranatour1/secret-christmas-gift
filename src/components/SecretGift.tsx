@@ -28,6 +28,7 @@ import { PaintedBackground } from './PaintedBackground'
 import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
+import { Button } from './ui/Button'
 
 type Screen =
   | 'wrapped'
@@ -114,7 +115,6 @@ export function SecretGift() {
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
   const [openHint, setOpenHint] = useState('')
-  const [sending, setSending] = useState(false)
   const [sentNote, setSentNote] = useState('')
   const [reviewed, setReviewed] = useState(true)
   const [reasons, setReasons] = useState<Array<Reason>>([])
@@ -222,11 +222,12 @@ export function SecretGift() {
     setScreen('write')
   }
 
+  /**
+   * Sends the draft. The Send button stays pending until Convex answers, not
+   * through the AI check, which the checking screen waits for instead.
+   */
   async function send() {
-    if (sending) return
-    setSending(true)
     const result = await writeNote(draft)
-    setSending(false)
     if (result.ok) {
       setCounts((c) => ({ ...c, notesLeft: result.notesLeft }))
       setSentNote(draft)
@@ -237,7 +238,7 @@ export function SecretGift() {
         return
       }
       setScreen('checking')
-      await waitForCheck(result.noteId)
+      void waitForCheck(result.noteId)
       return
     }
     if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
@@ -349,9 +350,7 @@ export function SecretGift() {
                   {openHint || 'Tap the box to open it.'}
                 </p>
               </div>
-              <button type="button" className="btn" onClick={startWriting}>
-                Write a note
-              </button>
+              <Button onClick={startWriting}>Write a note</Button>
             </section>
           </>
         )}
@@ -491,20 +490,12 @@ export function SecretGift() {
                 </div>
               )}
               <div className="mt-4 flex gap-2.5">
-                <button
-                  type="button"
-                  className="btn flex-1"
-                  onClick={startWriting}
-                >
+                <Button grow onClick={startWriting}>
                   Write a note
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary flex-1"
-                  onClick={openAnother}
-                >
+                </Button>
+                <Button variant="primary" grow onClick={openAnother}>
                   Open another
-                </button>
+                </Button>
               </div>
             </section>
           </div>
@@ -527,7 +518,7 @@ export function SecretGift() {
             </label>
             <textarea
               id="note-text"
-              className="field mt-3.5 block w-full resize-none rounded-xl border-0 bg-paper px-3.5 py-3 font-hand text-lg leading-[27px] font-medium text-ink shadow-[inset_0_0_0_1.5px_#d9bd98]"
+              className="field mt-3.5 block w-full resize-none rounded-xl border-0 bg-paper px-3.5 py-3 font-hand text-lg leading-[27px] font-medium text-ink shadow-[inset_0_0_0_1.5px_var(--color-field-line)]"
               rows={4}
               maxLength={NOTE_MAX_LENGTH}
               placeholder="You're doing better than you think."
@@ -547,20 +538,18 @@ export function SecretGift() {
               </span>
             </p>
             <div className="mt-4 flex gap-2.5">
-              <button
-                type="button"
-                className="btn flex-1"
-                onClick={() => setScreen(back)}
-              >
+              <Button grow onClick={() => setScreen(back)}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary flex-1"
-                onClick={() => void send()}
+              </Button>
+              <Button
+                variant="primary"
+                grow
+                onClick={send}
+                pendingAnnouncement="Sending your note"
               >
-                {sending ? 'Sending…' : 'Send'}
-              </button>
+                <span data-show="idle">Send</span>
+                <span data-show="pending">Sending…</span>
+              </Button>
             </div>
           </section>
         )}
@@ -571,13 +560,9 @@ export function SecretGift() {
             title="No notes left today"
             body="You can write more after midnight."
           >
-            <button
-              type="button"
-              className="btn flex-1"
-              onClick={() => setScreen(back)}
-            >
+            <Button grow onClick={() => setScreen(back)}>
               Back
-            </button>
+            </Button>
           </Message>
         )}
 
@@ -621,21 +606,13 @@ export function SecretGift() {
             }
           >
             {counts.notesLeft > 0 && (
-              <button
-                type="button"
-                className="btn flex-1"
-                onClick={startWriting}
-              >
+              <Button grow onClick={startWriting}>
                 Write another
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="btn btn-primary flex-1"
-              onClick={() => setScreen(back)}
-            >
+            <Button variant="primary" grow onClick={() => setScreen(back)}>
               Back
-            </button>
+            </Button>
           </Message>
         )}
 
@@ -650,21 +627,13 @@ export function SecretGift() {
             }
           >
             {counts.notesLeft > 0 && (
-              <button
-                type="button"
-                className="btn flex-1"
-                onClick={startWriting}
-              >
+              <Button grow onClick={startWriting}>
                 Write another
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="btn btn-primary flex-1"
-              onClick={() => setScreen(back)}
-            >
+            <Button variant="primary" grow onClick={() => setScreen(back)}>
               Back
-            </button>
+            </Button>
           </Message>
         )}
 
@@ -689,13 +658,9 @@ export function SecretGift() {
               </>
             }
           >
-            <button
-              type="button"
-              className="btn btn-primary flex-1"
-              onClick={startWriting}
-            >
+            <Button variant="primary" grow onClick={startWriting}>
               Write a note
-            </button>
+            </Button>
           </Message>
         )}
       </div>

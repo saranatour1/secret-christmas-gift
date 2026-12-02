@@ -1,3 +1,5 @@
+/* ui-sdk's own CSS goes in this layer, declared first so the app's styles win. */
+@layer ui-sdk;
 @import 'tailwindcss';
 
 @theme {
@@ -19,6 +21,9 @@
   --color-butter: #ffe7a8;
   --color-tag-ink: #4a2a17;
   --color-amber: #e09a2a;
+  /* Focus rings and field edges: 3:1 or more against cream and paper. */
+  --color-ring: #b4772a;
+  --color-field-line: #9a7a5e;
 }
 
 * {
@@ -163,7 +168,17 @@ body {
   outline: none;
   box-shadow:
     0 0 0 3px var(--color-cream),
-    0 0 0 5px var(--color-amber);
+    0 0 0 5px var(--color-ring);
+}
+
+/* A button waiting on its action: see ui/Button.tsx. */
+.btn[data-pending] {
+  cursor: progress;
+}
+
+[data-slot='button']:not([data-pending]) [data-show='pending'],
+[data-slot='button'][data-pending] [data-show='idle'] {
+  display: none;
 }
 
 .present {
