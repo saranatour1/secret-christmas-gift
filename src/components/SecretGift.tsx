@@ -9,11 +9,13 @@ import {
 import {
   checkNote,
   openGift,
+  report,
   today as loadToday,
   vote,
   writeNote,
 } from '../gifts'
 import type { Note, Opened, Sent, Today } from '../gifts'
+import type { ReportReason } from '../../convex/moderation'
 import type { Reason } from '../../convex/verdict'
 import { pickBackground } from '../gifts/backgrounds'
 import type { Background } from '../gifts/backgrounds'
@@ -72,6 +74,14 @@ const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
+/** What a reader can say is wrong with a note, in the order shown. */
+const REPORT_REASONS: Array<{ reason: ReportReason; label: string }> = [
+  { reason: 'mean', label: 'Mean or hurtful' },
+  { reason: 'personal_details', label: 'About a real person' },
+  { reason: 'spam', label: 'Spam or an ad' },
+  { reason: 'other', label: 'Something else' },
+]
+
 const count = new Intl.NumberFormat()
 const signed = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero' })
 const hours = new Intl.NumberFormat(undefined, {
@@ -96,6 +106,10 @@ export function SecretGift() {
   const [scene, setScene] = useState<Scene>()
   const [background, setBackground] = useState<Background>()
   const [note, setNote] = useState<Note>()
+  const [reporting, setReporting] = useState<
+    'idle' | 'choosing' | 'sending' | 'done'
+  >('idle')
+  const [reportHint, setReportHint] = useState('')
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
@@ -176,6 +190,8 @@ export function SecretGift() {
         return
       }
       setNote(result.note)
+      setReporting('idle')
+      setReportHint('')
       setCounts((c) => ({
         ...c,
         giftsLeft: result.giftsLeft,
@@ -257,6 +273,24 @@ export function SecretGift() {
     }
     setReviewed(false)
     setScreen('sent')
+  }
+
+  async function sendReport(reason: ReportReason) {
+    const id = note?.id
+    if (!id || reporting === 'sending') return
+    setReporting('sending')
+    setReportHint('')
+    const result = await report(id, reason)
+    if (result.ok) {
+      setReporting('done')
+      return
+    }
+    setReporting('choosing')
+    setReportHint(
+      result.retryAt
+        ? `You’ve reported all you can for today. Try again in ${waitFor(result.retryAt - Date.now())}.`
+        : 'Couldn’t send that just now. Try again in a moment.',
+    )
   }
 
   async function castVote(value: 1 | -1) {
@@ -409,6 +443,53 @@ export function SecretGift() {
                   ? 'Got it. You won’t get this note again.'
                   : ''}
               </p>
+              {note.id && (
+                <div className="mt-2.5">
+                  {reporting === 'idle' && (
+                    <button
+                      type="button"
+                      className="m-0 cursor-pointer border-0 bg-transparent p-0 text-sm leading-5 font-semibold text-muted underline underline-offset-2"
+                      onClick={() => setReporting('choosing')}
+                    >
+                      Report this note
+                    </button>
+                  )}
+                  {(reporting === 'choosing' || reporting === 'sending') && (
+                    <fieldset className="m-0 min-w-0 border-0 p-0">
+                      <legend className="p-0 text-sm leading-5 font-bold">
+                        What’s wrong with it?
+                      </legend>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {REPORT_REASONS.map(({ reason, label }) => (
+                          <button
+                            key={reason}
+                            type="button"
+                            className="btn btn-small"
+                            onClick={() => void sendReport(reason)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => setReporting('idle')}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </fieldset>
+                  )}
+                  <p
+                    aria-live="polite"
+                    className="mt-2 text-sm leading-5 text-muted empty:mt-0"
+                  >
+                    {reporting === 'done'
+                      ? 'Thanks for telling us. A person will look at it, and you won’t get this note again.'
+                      : reportHint}
+                  </p>
+                </div>
+              )}
               <div className="mt-4 flex gap-2.5">
                 <button
                   type="button"

@@ -2,7 +2,12 @@
 // They live here, not in convex/, so Convex doesn't try to deploy them.
 import { describe, expect, it } from 'vite-plus/test'
 
-import { HIDE_AT_SCORE, dealableFor, hasLink } from '../../convex/moderation'
+import {
+  HIDE_AT_SCORE,
+  PULL_AT_REPORTS,
+  dealableFor,
+  hasLink,
+} from '../../convex/moderation'
 
 describe('hasLink', () => {
   it.each([
@@ -83,6 +88,26 @@ describe('dealableFor', () => {
   it('still deals something when the visitor has voted everything down', () => {
     expect(
       ids(dealableFor([saying, liked], 'me', { liked: -1, saying: -1 })),
+    ).toEqual(['saying', 'liked'])
+  })
+
+  it('keeps dealing a note one visitor reported, and stops at enough reports', () => {
+    const once = { ...liked, _id: 'once', reports: PULL_AT_REPORTS - 1 }
+    const pulled = { ...liked, _id: 'pulled', reports: PULL_AT_REPORTS }
+    expect(ids(dealableFor([once, pulled], 'me'))).toEqual(['once'])
+  })
+
+  it('never pulls the built-in sayings, however many reports', () => {
+    const reportedSaying = { ...saying, reports: PULL_AT_REPORTS + 5 }
+    expect(ids(dealableFor([reportedSaying], 'me'))).toEqual(['saying'])
+  })
+
+  it('skips notes the visitor reported, unless nothing else is left', () => {
+    expect(ids(dealableFor([saying, liked], 'me', {}, ['liked']))).toEqual([
+      'saying',
+    ])
+    expect(
+      ids(dealableFor([saying, liked], 'me', {}, ['liked', 'saying'])),
     ).toEqual(['saying', 'liked'])
   })
 })

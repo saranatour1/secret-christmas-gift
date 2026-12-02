@@ -5,6 +5,7 @@ import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
 import { messages } from '../../convex/messages'
+import type { ReportReason } from '../../convex/moderation'
 import type { Reason } from '../../convex/verdict'
 import { asVisitor } from '../session/client'
 
@@ -156,6 +157,25 @@ export function vote(noteId: Id<'notes'>, value: 1 | 0 | -1) {
   const c = convex()
   if (!c) return Promise.reject(new Error('Convex is not configured'))
   return asThem(c, () => c.mutation(api.gifts.vote, { noteId, value }))
+}
+
+/**
+ * Reports a note the visitor opened, with why. `limit` means they've
+ * reported all they can today, until `retryAt`.
+ */
+export async function report(
+  noteId: Id<'notes'>,
+  reason: ReportReason,
+): Promise<{ ok: true } | { ok: false; retryAt?: number }> {
+  const c = convex()
+  if (!c) return { ok: false }
+  try {
+    await asThem(c, () => c.mutation(api.gifts.report, { noteId, reason }))
+    return { ok: true }
+  } catch (error) {
+    if (!isRateLimitError(error)) return { ok: false }
+    return { ok: false, retryAt: Date.now() + error.data.retryAfter }
+  }
 }
 
 /** Without Convex, a random saying, so nobody leaves empty-handed. */
