@@ -1,7 +1,7 @@
 import { Present } from '../Present'
 import { Button } from '../ui/Button'
 import type { GiftFlow } from '../useGiftFlow'
-import { waitFor } from './words'
+import { NETWORK_LIMIT, waitFor } from './words'
 
 /** The wrapped present, and the card under it. */
 export function WrappedScreen({ flow }: { flow: GiftFlow }) {
@@ -31,7 +31,9 @@ export function WrappedScreen({ flow }: { flow: GiftFlow }) {
               ? "Couldn't open it just now. Try again in a moment."
               : problem?.kind === 'busy'
                 ? `Lots of gifts are being opened right now. Try again in ${waitFor(problem.retryAt - Date.now())}.`
-                : 'Tap the box to open it.'}
+                : problem?.kind === 'network'
+                  ? `${NETWORK_LIMIT} Try again in ${waitFor(problem.retryAt - Date.now())}.`
+                  : 'Tap the box to open it.'}
           </p>
         </div>
         <Button onClick={flow.startWriting}>Write a note</Button>

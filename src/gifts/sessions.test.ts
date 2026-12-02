@@ -197,6 +197,47 @@ describe('who is asking', () => {
   })
 })
 
+describe('visitors who clear their browser’s data', () => {
+  it('are known by their IP address, and keep their day', async () => {
+    const t = setup()
+    const before = await start(t, { ip: '203.0.113.7' })
+    const args = { localMidnight: localMidnight() }
+    await before.as.mutation(api.gifts.openNext, args)
+    const after = await start(t, { ip: '203.0.113.7' })
+    expect(after.tokens.userId).toBe(before.tokens.userId)
+    expect((await after.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
+    expect((await before.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
+    const users = await t.run((ctx) => ctx.db.query('users').collect())
+    expect(users).toHaveLength(1)
+  })
+
+  it('are someone new from another IP address, or without one', async () => {
+    const t = setup()
+    const one = await start(t, { ip: '203.0.113.7' })
+    const two = await start(t, { ip: '198.51.100.4' })
+    const three = await start(t)
+    const four = await start(t)
+    const ids = [one, two, three, four].map(({ tokens }) => tokens.userId)
+    expect(new Set(ids).size).toBe(4)
+  })
+
+  it('still get their deck from before sessions back first', async () => {
+    const t = setup()
+    await start(t, { ip: '203.0.113.7' })
+    await t.run((ctx) =>
+      ctx.db.insert('decks', { visitorId: 'old-browser-id', upcoming: [] }),
+    )
+    const { tokens } = await start(t, {
+      ip: '203.0.113.7',
+      legacyVisitorId: 'old-browser-id',
+    })
+    const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
+    expect(user).toMatchObject({ visitorId: 'old-browser-id' })
+    const again = await start(t, { ip: '203.0.113.7' })
+    expect(again.tokens.userId).toBe(tokens.userId)
+  })
+})
+
 describe('visitors from before sessions', () => {
   async function legacyVisitor(t: T) {
     return t.run(async (ctx) => {

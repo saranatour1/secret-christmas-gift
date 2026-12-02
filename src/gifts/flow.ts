@@ -29,7 +29,9 @@ export type FlowState = {
   clear: boolean
   draft: string
   /** Why the last gift didn't open, shown on the wrapped present. */
-  openProblem?: { kind: 'error' } | { kind: 'busy'; retryAt: number }
+  openProblem?:
+    | { kind: 'error' }
+    | { kind: 'busy' | 'network'; retryAt: number }
   /** Why the last note didn't send, until the visitor edits it. */
   sendProblem?: SendProblem
   /** The note the visitor sent last, for the support screen. */
@@ -92,7 +94,11 @@ export function flow(state: FlowState, action: FlowAction): FlowState {
 
     case 'opened': {
       const { result } = action
-      if (result.kind === 'error' || result.kind === 'busy') {
+      if (
+        result.kind === 'error' ||
+        result.kind === 'busy' ||
+        result.kind === 'network'
+      ) {
         return { ...state, screen: 'wrapped', openProblem: result }
       }
       if (result.kind === 'limit') {

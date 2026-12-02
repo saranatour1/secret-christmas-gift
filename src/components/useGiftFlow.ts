@@ -17,7 +17,7 @@ import { flow, initialFlow } from '../gifts/flow'
 import { pickScene, timeOfDay } from '../gifts/scenes'
 import type { Scene, TimeOfDay } from '../gifts/scenes'
 import type { Vote } from './ui/VoteToggle'
-import { waitFor } from './screens/words'
+import { NETWORK_LIMIT, waitFor } from './screens/words'
 
 /** How often, and how many times, to ask whether a sent note was checked. */
 const CHECK_EVERY = 1500
@@ -152,9 +152,12 @@ export function useGiftFlow() {
     if (!id) return 'Couldn’t send that just now. Try again in a moment.'
     const result = await report(id, reason)
     if (result.ok) return null
-    return result.retryAt
-      ? `You’ve reported all you can for today. Try again in ${waitFor(result.retryAt - Date.now())}.`
-      : 'Couldn’t send that just now. Try again in a moment.'
+    if (!result.retryAt)
+      return 'Couldn’t send that just now. Try again in a moment.'
+    const wait = waitFor(result.retryAt - Date.now())
+    return result.network
+      ? `${NETWORK_LIMIT} Try again in ${wait}.`
+      : `You’ve reported all you can for today. Try again in ${wait}.`
   }
 
   return {

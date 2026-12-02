@@ -153,6 +153,19 @@ describe('session_create', () => {
     expect(users).toHaveLength(300)
   })
 
+  it('allows 5 new sessions a day from one IP address', async () => {
+    const t = setup()
+    const start = (ip: string) =>
+      t.mutation(api.auth.signInAnonymously, { key: KEY, ip })
+    for (let i = 0; i < 5; i++) await start('203.0.113.7')
+    await expect(start('203.0.113.7')).rejects.toMatchObject(
+      limited('session_create_ip'),
+    )
+    await expect(start('198.51.100.4')).resolves.toBeDefined()
+    vi.advanceTimersByTime(DAY)
+    await expect(start('203.0.113.7')).resolves.toBeDefined()
+  })
+
   it('isn’t used up by calls without the Worker’s key', async () => {
     const t = setup()
     for (let i = 0; i < 400; i++) {
