@@ -26,6 +26,8 @@
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-router-devtools": "1.167.4",
     "@tanstack/react-start": "1.170.0",
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/react": "0.1.0-beta.23",
     "convex": "1.51.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
