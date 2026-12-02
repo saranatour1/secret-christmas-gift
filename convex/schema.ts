@@ -2,9 +2,9 @@ import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
 /**
- * One card in a deck, from before decks kept only recent notes. Image and
+ * One card in a deck, from before draws were rows of their own. Image and
  * message cards are older still. Decks are rewritten without them the next
- * time that visitor opens a gift.
+ * time that visitor opens a gift or votes (see `upgradeDeck` in draw.ts).
  */
 export const deckEntry = v.union(
   v.object({ note: v.id('notes') }),
@@ -34,25 +34,32 @@ export default defineSchema({
      */
     visitorId: v.optional(v.string()),
     /**
-     * A random number from 0 to 1 that orders notes randomly, so a gift can
-     * be picked from a small random sample instead of reading every note.
-     * Notes from before it get one the next time a gift is opened.
+     * Whether the note is in the pool that gifts are drawn from (see
+     * draw.ts). Unset on notes from before the pool, which are added a batch
+     * at a time as gifts are opened.
      */
+    inPool: v.optional(v.boolean()),
+    /** From when gifts were picked from a random sample. No longer written. */
     rand: v.optional(v.number()),
   })
-    .index('by_rand', ['rand'])
-    .index('by_writer', ['visitorId']),
-  // Each visitor's own state: the notes they've had lately, and their votes.
-  // Visitors are anonymous: `visitorId` is a random ID kept in their
-  // browser. Their daily limits are kept by the rate limiter component.
+    .index('by_writer', ['visitorId'])
+    .index('by_pool', ['inPool']),
+  // Each visitor's own state. Visitors are anonymous: `visitorId` is a
+  // random ID kept in their browser. Their daily limits are kept by the rate
+  // limiter component; the notes they've had are in `draws`, and their votes
+  // in `votes`.
   decks: defineTable({
     visitorId: v.string(),
-    /** Their latest notes, oldest first, at most RECENT_MAX (see deck.ts). */
+    /** Which round they're in. Every note comes once per round. */
+    round: v.optional(v.number()),
+    /** How many notes they've had this round. */
+    drawn: v.optional(v.number()),
+    /** The last note they had, so a new round doesn't start with it. */
+    lastNote: v.optional(v.id('notes')),
+    // From before draws and votes were rows of their own. Moved into those
+    // rows and cleared on next use.
     recent: v.optional(v.array(v.id('notes'))),
-    /** This visitor's votes: 1 up, -1 down. */
     votes: v.optional(v.record(v.id('notes'), v.number())),
-    // From before decks kept only recent notes, when they held every card
-    // still to come and every card seen this round. Cleared on next use.
     upcoming: v.optional(v.array(deckEntry)),
     seen: v.optional(v.array(deckEntry)),
     // From before the rate limiter, when decks counted each day's gifts and
@@ -62,4 +69,16 @@ export default defineSchema({
     opened: v.optional(v.number()),
     sent: v.optional(v.number()),
   }).index('by_visitor', ['visitorId']),
+  // Each note a visitor has been given, once per round.
+  draws: defineTable({
+    visitorId: v.string(),
+    note: v.id('notes'),
+    round: v.number(),
+  }).index('by_visitor_note', ['visitorId', 'note', 'round']),
+  // Each visitor's vote on a note they've opened: 1 up, -1 down.
+  votes: defineTable({
+    visitorId: v.string(),
+    note: v.id('notes'),
+    value: v.number(),
+  }).index('by_visitor_note', ['visitorId', 'note']),
 })

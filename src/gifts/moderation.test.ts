@@ -2,7 +2,7 @@
 // They live here, not in convex/, so Convex doesn't try to deploy them.
 import { describe, expect, it } from 'vite-plus/test'
 
-import { HIDE_AT_SCORE, dealableFor, hasLink } from '../../convex/moderation'
+import { HIDE_AT_SCORE, hasLink, isDrawable } from '../../convex/moderation'
 
 describe('hasLink', () => {
   it.each([
@@ -27,43 +27,20 @@ describe('hasLink', () => {
   })
 })
 
-describe('dealableFor', () => {
-  const saying = { _id: 'saying', score: -10 }
-  const mine = { _id: 'mine', visitorId: 'me', score: 5 }
-  const liked = { _id: 'liked', visitorId: 'other', score: 4 }
-  const disliked = { _id: 'disliked', visitorId: 'other', score: HIDE_AT_SCORE }
-  const borderline = {
-    _id: 'borderline',
-    visitorId: 'other',
-    score: HIDE_AT_SCORE + 1,
-  }
-
-  const ids = (notes: Array<{ _id: string }>) => notes.map((n) => n._id)
-
-  it('never deals a visitor their own note', () => {
-    expect(ids(dealableFor([mine, liked], 'me'))).toEqual(['liked'])
+describe('isDrawable', () => {
+  it('gives out notes above the threshold', () => {
+    expect(isDrawable({ visitorId: 'other', score: 4 })).toBe(true)
+    expect(isDrawable({ visitorId: 'other', score: HIDE_AT_SCORE + 1 })).toBe(
+      true,
+    )
+    expect(isDrawable({ visitorId: 'other' })).toBe(true)
   })
 
-  it('stops dealing a note voted down to the threshold', () => {
-    expect(ids(dealableFor([liked, disliked, borderline], 'me'))).toEqual([
-      'liked',
-      'borderline',
-    ])
+  it('stops giving out a note voted down to the threshold', () => {
+    expect(isDrawable({ visitorId: 'other', score: HIDE_AT_SCORE })).toBe(false)
   })
 
   it('never hides the built-in sayings', () => {
-    expect(ids(dealableFor([saying], 'me'))).toEqual(['saying'])
-  })
-
-  it('skips notes the visitor voted down themselves', () => {
-    expect(
-      ids(dealableFor([saying, liked], 'me', { liked: -1, saying: 1 })),
-    ).toEqual(['saying'])
-  })
-
-  it('still deals something when the visitor has voted everything down', () => {
-    expect(
-      ids(dealableFor([saying, liked], 'me', { liked: -1, saying: -1 })),
-    ).toEqual(['saying', 'liked'])
+    expect(isDrawable({ score: -10 })).toBe(true)
   })
 })

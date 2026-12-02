@@ -9,7 +9,7 @@
  */
 
 import type * as daily from "../daily.js";
-import type * as deck from "../deck.js";
+import type * as draw from "../draw.js";
 import type * as gifts from "../gifts.js";
 import type * as limits from "../limits.js";
 import type * as messages from "../messages.js";
@@ -23,7 +23,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   daily: typeof daily;
-  deck: typeof deck;
+  draw: typeof draw;
   gifts: typeof gifts;
   limits: typeof limits;
   messages: typeof messages;
@@ -58,4 +58,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  aggregate: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"aggregate">;
 };
