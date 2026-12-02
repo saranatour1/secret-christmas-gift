@@ -16,14 +16,18 @@ export const deckEntry = v.union(
 )
 
 export default defineSchema({
-  // One per anonymous session (see auth.ts). Notes, decks and daily limits
-  // are keyed on `visitorId`: the user's own ID, or, for a visitor from
-  // before sessions, the random ID their browser used to send.
+  // One per visitor, who may have several sessions (see auth.ts). A new
+  // session from an IP address a user started from before goes to that
+  // user. Notes, decks and daily limits are keyed on `visitorId`: the user's
+  // own ID, or, for a visitor from before sessions, the random ID their
+  // browser used to send.
   users: defineTable({
     visitorId: v.string(),
-    /** A keyed hash of the IP address the session was started from. */
+    /** A keyed hash of the IP address the user's first session came from. */
     ipHash: v.optional(v.string()),
-  }).index('by_visitor', ['visitorId']),
+  })
+    .index('by_visitor', ['visitorId'])
+    .index('by_ip', ['ipHash']),
   // Pictures uploaded with scripts/add-gift-images.sh. Gifts are notes now,
   // so these are no longer dealt.
   images: defineTable({
