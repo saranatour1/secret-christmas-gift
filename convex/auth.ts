@@ -55,7 +55,13 @@ export const signInAnonymously = authMutation({
     const mintKey = process.env.SESSION_MINT_KEY
     const salt = process.env.IP_HASH_SALT
     if (!mintKey || !salt) {
-      throw new ConvexError({ kind: 'NotConfigured' })
+      // Names the environment variables to set on this deployment, so the
+      // logs say what's missing. Never their values.
+      const missing = [
+        ...(mintKey ? [] : ['SESSION_MINT_KEY']),
+        ...(salt ? [] : ['IP_HASH_SALT']),
+      ]
+      throw new ConvexError({ kind: 'NotConfigured', missing })
     }
     if (!(await sameSecret(key, mintKey))) {
       throw new ConvexError({ kind: 'Forbidden' })
