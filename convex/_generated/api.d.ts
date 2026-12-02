@@ -13,6 +13,7 @@ import type * as deck from "../deck.js";
 import type * as gifts from "../gifts.js";
 import type * as limits from "../limits.js";
 import type * as messages from "../messages.js";
+import type * as moderation from "../moderation.js";
 
 import type {
   ApiFromModules,
@@ -26,6 +27,7 @@ declare const fullApi: ApiFromModules<{
   gifts: typeof gifts;
   limits: typeof limits;
   messages: typeof messages;
+  moderation: typeof moderation;
 }>;
 
 /**

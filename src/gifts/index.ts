@@ -33,7 +33,7 @@ export type Sent =
   | { ok: true; notesLeft: number }
   | {
       ok: false
-      reason: 'limit' | 'empty' | 'too-long' | 'offline'
+      reason: 'limit' | 'empty' | 'too-long' | 'link' | 'offline'
       notesLeft?: number
     }
 

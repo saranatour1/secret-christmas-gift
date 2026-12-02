@@ -8,6 +8,7 @@ import { NOTE_MAX_LENGTH } from './daily'
 import { deal } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
+import { dealableFor, hasLink } from './moderation'
 import type { deckEntry } from './schema'
 
 type Entry = Infer<typeof deckEntry>
@@ -83,10 +84,10 @@ export const openNext = mutation({
       }
       notes = await ctx.db.query('notes').collect()
     }
-    // Nobody gets a note they wrote themselves.
-    notes = notes.filter((n) => n.visitorId !== visitorId)
-
+    // Not their own notes, nor ones voted down: see moderation.ts.
     const deck = await deckOf(ctx, visitorId)
+    notes = dealableFor(notes, visitorId, deck?.votes)
+
     const dealt = deal(
       { upcoming: deck?.upcoming ?? [], seen: deck?.seen ?? [] },
       notes.map((n): Entry => ({ note: n._id })),
@@ -130,6 +131,7 @@ export const writeNote = mutation({
         v.literal('limit'),
         v.literal('empty'),
         v.literal('too-long'),
+        v.literal('link'),
       ),
       notesLeft: v.number(),
     }),
@@ -138,10 +140,16 @@ export const writeNote = mutation({
     checkVisitor(visitorId)
     const note = text.trim()
     // A note that can't be sent doesn't count toward the limit.
-    if (!note || note.length > NOTE_MAX_LENGTH) {
+    const problem = !note
+      ? ('empty' as const)
+      : note.length > NOTE_MAX_LENGTH
+        ? ('too-long' as const)
+        : hasLink(note)
+          ? ('link' as const)
+          : undefined
+    if (problem) {
       const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
-      const reason = note ? ('too-long' as const) : ('empty' as const)
-      return { ok: false as const, reason, notesLeft: count }
+      return { ok: false as const, reason: problem, notesLeft: count }
     }
 
     const allowed = await rateLimiter.limit(ctx, 'writeNote', {
