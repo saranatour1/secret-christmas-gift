@@ -4,6 +4,7 @@ import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
 import { messages } from '../../convex/messages'
+import type { Reason } from '../../convex/verdict'
 
 /** An opened note. Without Convex it has no `id`, so it can't be voted on. */
 export type Note = {
@@ -29,8 +30,13 @@ export type Today = {
   nextGiftAt?: number
 }
 
+/**
+ * A note that was sent is pending until the AI check reads it. A note that
+ * reads as its writer struggling isn't sent: it comes back with a kind note.
+ */
 export type Sent =
-  | { ok: true; notesLeft: number }
+  | { ok: true; status: 'pending'; noteId: Id<'notes'>; notesLeft: number }
+  | { ok: true; status: 'distress'; comfort: string; notesLeft: number }
   | {
       ok: false
       reason: 'limit' | 'empty' | 'too-long' | 'link' | 'offline'
@@ -110,6 +116,26 @@ export async function writeNote(text: string): Promise<Sent> {
     return await c.mutation(api.gifts.writeNote, { ...visitor(), text })
   } catch {
     return { ok: false, reason: 'offline' }
+  }
+}
+
+/** What the AI check made of the visitor's note, so far. */
+export type Checked =
+  | { status: 'pending' | 'approved' | 'needs_review' }
+  | { status: 'rejected'; reasons: Array<Reason> }
+  | { status: 'distress'; comfort: string }
+
+/** Asks once where the visitor's note is. Pending when Convex can't say. */
+export async function checkNote(noteId: Id<'notes'>): Promise<Checked> {
+  const c = convex()
+  if (!c) return { status: 'pending' }
+  try {
+    return await c.query(api.noteCheck.status, {
+      visitorId: visitorId(),
+      noteId,
+    })
+  } catch {
+    return { status: 'pending' }
   }
 }
 

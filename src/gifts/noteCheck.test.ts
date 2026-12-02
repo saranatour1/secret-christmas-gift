@@ -1,0 +1,186 @@
+// The AI check end to end on a local Convex backend (convex-test), with the
+// Convex AI Gateway out of reach, as it is in tests.
+import { convexTest } from 'convex-test'
+import rateLimiterTest from '@convex-dev/rate-limiter/test'
+import workpoolTest from '@convex-dev/workpool/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { api, internal } from '../../convex/_generated/api'
+import type { Id } from '../../convex/_generated/dataModel'
+import schema from '../../convex/schema'
+
+const modules = import.meta.glob('../../convex/**/*.ts')
+
+const writer = { visitorId: 'writer', localMidnight: 0 }
+
+const setup = () => {
+  const t = convexTest(schema, modules)
+  rateLimiterTest.register(t)
+  workpoolTest.register(t, 'noteCheckPool')
+  return t
+}
+
+type Backend = ReturnType<typeof setup>
+
+const write = async (t: Backend, text: string) => {
+  const sent = await t.mutation(api.gifts.writeNote, { ...writer, text })
+  if (!sent.ok || sent.status !== 'pending') throw new Error('Not pending')
+  return sent.noteId
+}
+
+const statusOf = (t: Backend, noteId: Id<'notes'>) =>
+  t.run(async (ctx) => (await ctx.db.get(noteId))?.status)
+
+const finish = (t: Backend, noteId: Id<'notes'>, result: object) =>
+  t.mutation(internal.noteCheck.checked, {
+    workId: 'work',
+    context: { noteId },
+    result,
+  } as never)
+
+/**
+ * Every note new readers are first dealt, over 150 readers. A dealable note
+ * among the 12 sayings is missed with a chance of about one in a million.
+ */
+const dealt = async (t: Backend) => {
+  const texts = new Set<string>()
+  for (let i = 0; i < 150; i++) {
+    const opened = await t.mutation(api.gifts.openNext, {
+      visitorId: `reader-${i}`,
+      localMidnight: 0,
+    })
+    if (opened.kind === 'note') texts.add(opened.text)
+  }
+  return texts
+}
+
+describe('the AI check', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('saves a new note as pending, cleaned, and never deals it', async () => {
+    const t = setup()
+    const noteId = await write(t, ' You\u200b’re doing great.\u202e ')
+    expect(await t.run((ctx) => ctx.db.get(noteId))).toMatchObject({
+      text: 'You’re doing great.',
+      status: 'pending',
+    })
+    expect(await dealt(t)).not.toContain('You’re doing great.')
+    expect(
+      await t.query(api.noteCheck.status, { visitorId: 'writer', noteId }),
+    ).toEqual({
+      status: 'pending',
+    })
+  })
+
+  it('deals a note once it is approved', async () => {
+    const t = setup()
+    const noteId = await write(t, 'You’re doing great.')
+    await finish(t, noteId, {
+      kind: 'success',
+      returnValue: { status: 'approved', reasons: [] },
+    })
+    expect(await statusOf(t, noteId)).toBe('approved')
+    expect(await dealt(t)).toContain('You’re doing great.')
+  })
+
+  it('tells the writer why a note was rejected, and never deals it', async () => {
+    const t = setup()
+    const noteId = await write(t, 'You’re ugly.')
+    await finish(t, noteId, {
+      kind: 'success',
+      returnValue: { status: 'rejected', reasons: ['mean'] },
+    })
+    expect(
+      await t.query(api.noteCheck.status, { visitorId: 'writer', noteId }),
+    ).toEqual({
+      status: 'rejected',
+      reasons: ['mean'],
+    })
+    expect(await dealt(t)).not.toContain('You’re ugly.')
+  })
+
+  it('leaves a note for review when the gateway keeps failing', async () => {
+    const t = setup()
+    const gateway = vi.fn(() =>
+      Promise.resolve(new Response('Bad gateway', { status: 502 })),
+    )
+    vi.stubGlobal('fetch', gateway)
+    const noteId = await write(t, 'You’re doing great.')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(gateway).toHaveBeenCalledTimes(4)
+    expect(await statusOf(t, noteId)).toBe('needs_review')
+    expect(await dealt(t)).not.toContain('You’re doing great.')
+  })
+
+  it('never approves a note after its check failed', async () => {
+    const t = setup()
+    const noteId = await write(t, 'You’re doing great.')
+    await finish(t, noteId, { kind: 'failed', error: 'HTTP 502' })
+    await finish(t, noteId, {
+      kind: 'success',
+      returnValue: { status: 'approved', reasons: [] },
+    })
+    expect(await statusOf(t, noteId)).toBe('needs_review')
+  })
+
+  it('answers a distressed writer with care, and forgets their words', async () => {
+    const t = setup()
+    const noteId = await write(t, 'Not sure I’ll be here next Christmas.')
+    await finish(t, noteId, {
+      kind: 'success',
+      returnValue: { status: 'distress', reasons: [] },
+    })
+    expect(await t.run((ctx) => ctx.db.get(noteId))).toMatchObject({
+      text: '',
+      status: 'distress',
+    })
+    const status = await t.query(api.noteCheck.status, {
+      visitorId: 'writer',
+      noteId,
+    })
+    expect(status).toEqual({
+      status: 'distress',
+      comfort: expect.stringMatching(/\S/),
+    })
+  })
+
+  it('answers clear distress at once, without saving or counting it', async () => {
+    const t = setup()
+    const sent = await t.mutation(api.gifts.writeNote, {
+      ...writer,
+      text: 'I want to die.',
+    })
+    expect(sent).toEqual({
+      ok: true,
+      status: 'distress',
+      comfort: expect.stringMatching(/\S/),
+      notesLeft: 3,
+    })
+    expect(await t.run((ctx) => ctx.db.query('notes').collect())).toEqual([])
+  })
+
+  it('shows a note’s check only to its writer', async () => {
+    const t = setup()
+    const noteId = await write(t, 'You’re doing great.')
+    await expect(
+      t.query(api.noteCheck.status, { visitorId: 'reader', noteId }),
+    ).rejects.toThrow('That note is gone')
+  })
+
+  it('queues notes from before checks', async () => {
+    const t = setup()
+    const noteId = await t.run((ctx) =>
+      ctx.db.insert('notes', { text: 'Old note', visitorId: 'old', score: 0 }),
+    )
+    expect(await dealt(t)).not.toContain('Old note')
+    expect(await t.mutation(internal.noteCheck.checkOlderNotes, {})).toBe(1)
+    expect(await statusOf(t, noteId)).toBe('pending')
+    expect(await t.mutation(internal.noteCheck.checkOlderNotes, {})).toBe(0)
+  })
+})

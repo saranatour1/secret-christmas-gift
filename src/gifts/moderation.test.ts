@@ -29,13 +29,24 @@ describe('hasLink', () => {
 
 describe('dealableFor', () => {
   const saying = { _id: 'saying', score: -10 }
-  const mine = { _id: 'mine', visitorId: 'me', score: 5 }
-  const liked = { _id: 'liked', visitorId: 'other', score: 4 }
-  const disliked = { _id: 'disliked', visitorId: 'other', score: HIDE_AT_SCORE }
+  const mine = { _id: 'mine', visitorId: 'me', score: 5, status: 'approved' }
+  const liked = {
+    _id: 'liked',
+    visitorId: 'other',
+    score: 4,
+    status: 'approved',
+  }
+  const disliked = {
+    _id: 'disliked',
+    visitorId: 'other',
+    score: HIDE_AT_SCORE,
+    status: 'approved',
+  }
   const borderline = {
     _id: 'borderline',
     visitorId: 'other',
     score: HIDE_AT_SCORE + 1,
+    status: 'approved',
   }
 
   const ids = (notes: Array<{ _id: string }>) => notes.map((n) => n._id)
@@ -50,6 +61,14 @@ describe('dealableFor', () => {
       'borderline',
     ])
   })
+
+  it.each(['pending', 'rejected', 'needs_review', 'distress', undefined])(
+    'never deals a written note whose check is %s',
+    (status) => {
+      const note = { _id: 'note', visitorId: 'other', score: 9, status }
+      expect(ids(dealableFor([note, liked], 'me'))).toEqual(['liked'])
+    },
+  )
 
   it('never hides the built-in sayings', () => {
     expect(ids(dealableFor([saying], 'me'))).toEqual(['saying'])

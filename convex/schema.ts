@@ -1,6 +1,8 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
+import { vNoteStatus, vReason } from './verdict'
+
 /**
  * One card in a deck. Decks deal notes; image and message cards are from
  * before notes and are dropped the next time that deck is dealt from.
@@ -32,7 +34,15 @@ export default defineSchema({
      * never shown. The sayings have none.
      */
     visitorId: v.optional(v.string()),
-  }),
+    /**
+     * Where the AI check is: see noteCheck.ts. Only approved notes are given
+     * out. The sayings have none. Notes from before checks have none either,
+     * and wait for noteCheck:checkOlderNotes.
+     */
+    status: v.optional(vNoteStatus),
+    /** Why a rejected note was rejected. */
+    reasons: v.optional(v.array(vReason)),
+  }).index('by_status', ['status']),
   // Each visitor's own state: their shuffled deck of notes and their votes.
   // Visitors are anonymous: `visitorId` is a random ID kept in their
   // browser. Their daily limits are kept by the rate limiter component.

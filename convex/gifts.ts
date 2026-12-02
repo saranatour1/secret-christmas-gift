@@ -9,6 +9,9 @@ import { deal } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import { dealableFor, hasLink } from './moderation'
+import { comfortFor, submitNote } from './noteCheck'
+import { signalsDistress } from './distress'
+import { clean } from './verdict'
 import type { deckEntry } from './schema'
 
 type Entry = Infer<typeof deckEntry>
@@ -118,13 +121,26 @@ export const openNext = mutation({
 })
 
 /**
- * Adds an anonymous note to every other visitor's pool. Nobody sees who wrote
- * it. Counts toward the visitor's daily limit for notes.
+ * Adds an anonymous note to every other visitor's pool once the AI check
+ * approves it (see noteCheck.ts). Nobody sees who wrote it. Counts toward the
+ * visitor's daily limit for notes. A note that reads as its writer struggling
+ * is never saved or counted: the writer gets support and a kind note instead.
  */
 export const writeNote = mutation({
   args: { ...visitor, text: v.string() },
   returns: v.union(
-    v.object({ ok: v.literal(true), notesLeft: v.number() }),
+    v.object({
+      ok: v.literal(true),
+      status: v.literal('pending'),
+      noteId: v.id('notes'),
+      notesLeft: v.number(),
+    }),
+    v.object({
+      ok: v.literal(true),
+      status: v.literal('distress'),
+      comfort: v.string(),
+      notesLeft: v.number(),
+    }),
     v.object({
       ok: v.literal(false),
       reason: v.union(
@@ -138,7 +154,16 @@ export const writeNote = mutation({
   ),
   handler: async (ctx, { visitorId, localMidnight, text }) => {
     checkVisitor(visitorId)
-    const note = text.trim()
+    const note = clean(text).trim()
+    if (signalsDistress(note)) {
+      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      return {
+        ok: true as const,
+        status: 'distress' as const,
+        comfort: await comfortFor(ctx, visitorId, Math.random() * 2 ** 31),
+        notesLeft: count,
+      }
+    }
     // A note that can't be sent doesn't count toward the limit.
     const problem = !note
       ? ('empty' as const)
@@ -160,9 +185,14 @@ export const writeNote = mutation({
       return { ok: false as const, reason: 'limit' as const, notesLeft: 0 }
     }
 
-    await ctx.db.insert('notes', { text: note, views: 0, score: 0, visitorId })
+    const noteId = await submitNote(ctx, { text: note, visitorId })
     const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
-    return { ok: true as const, notesLeft: count }
+    return {
+      ok: true as const,
+      status: 'pending' as const,
+      noteId,
+      notesLeft: count,
+    }
   },
 })
 
