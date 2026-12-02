@@ -31,6 +31,7 @@ const LIGHTS: Record<TimeOfDay, string> = {
 const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   empty: 'Write something first.',
   'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
+  link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
   offline: "Couldn't send it just now. Try again in a moment.",
 }
@@ -307,6 +308,14 @@ export function SecretGift() {
                   )}
                 </div>
               )}
+              <p
+                aria-live="polite"
+                className="mt-2 text-sm leading-5 text-muted empty:mt-0"
+              >
+                {note.myVote === -1
+                  ? 'Got it. You won’t get this note again.'
+                  : ''}
+              </p>
               <div className="mt-4 flex gap-2.5">
                 <button
                   type="button"

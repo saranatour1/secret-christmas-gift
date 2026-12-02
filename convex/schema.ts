@@ -19,7 +19,8 @@ export default defineSchema({
     alt: v.string(),
   }),
   // Kind notes. Nobody sees who wrote one. The sayings in messages.ts are
-  // notes too. Delete one from the dashboard to take it out.
+  // notes too. A note voted down far enough stops being given out (see
+  // moderation.ts); delete one from the dashboard to take it out for good.
   notes: defineTable({
     text: v.string(),
     /** How many times the note has been opened, by anyone. */
