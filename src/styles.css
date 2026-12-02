@@ -194,12 +194,12 @@ body {
   }
 }
 
-/* A new background photo, fading in over the last one. */
-.photo-in {
-  animation: photo-in 700ms ease both;
+/* A new background painting, fading in over the last one. */
+.painting-in {
+  animation: painting-in 700ms ease both;
 }
 
-@keyframes photo-in {
+@keyframes painting-in {
   from {
     opacity: 0;
   }
@@ -231,8 +231,8 @@ body {
     transition: none;
   }
 
-  /* Still swaps right away, and still ends, so the old photo is let go. */
-  .photo-in {
+  /* Still swaps right away, and still ends, so the old painting is let go. */
+  .painting-in {
     animation-duration: 1ms;
   }
 }

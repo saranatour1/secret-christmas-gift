@@ -22,7 +22,7 @@ import type { Scene, TimeOfDay } from '../gifts/scenes'
 import { FrostyWindow } from './FrostyWindow'
 import { Garland } from './Garland'
 import { GiftTag } from './GiftTag'
-import { PhotoBackground } from './PhotoBackground'
+import { PaintedBackground } from './PaintedBackground'
 import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
@@ -280,7 +280,7 @@ export function SecretGift() {
 
   return (
     <main className="table-top relative flex min-h-screen flex-col overflow-hidden text-ink">
-      <PhotoBackground background={background} />
+      <PaintedBackground background={background} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-[background] duration-700"
