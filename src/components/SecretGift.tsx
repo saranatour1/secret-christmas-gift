@@ -29,6 +29,11 @@ import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
 import { Button } from './ui/Button'
+import { IconToggle } from './ui/IconToggle'
+import { ReportMenu } from './ui/ReportMenu'
+import { VoteToggle } from './ui/VoteToggle'
+import type { Vote } from './ui/VoteToggle'
+import { EyeIcon, EyeOffIcon } from './ui/icons'
 
 type Screen =
   | 'wrapped'
@@ -79,16 +84,7 @@ const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
-/** What a reader can say is wrong with a note, in the order shown. */
-const REPORT_REASONS: Array<{ reason: ReportReason; label: string }> = [
-  { reason: 'mean', label: 'Mean or hurtful' },
-  { reason: 'personal_details', label: 'About a real person' },
-  { reason: 'spam', label: 'Spam or an ad' },
-  { reason: 'other', label: 'Something else' },
-]
-
 const count = new Intl.NumberFormat()
-const signed = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero' })
 const hours = new Intl.NumberFormat(undefined, {
   style: 'unit',
   unit: 'hour',
@@ -111,10 +107,6 @@ export function SecretGift() {
   const [scene, setScene] = useState<Scene>()
   const [background, setBackground] = useState<Background>()
   const [note, setNote] = useState<Note>()
-  const [reporting, setReporting] = useState<
-    'idle' | 'choosing' | 'sending' | 'done'
-  >('idle')
-  const [reportHint, setReportHint] = useState('')
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
   const [hint, setHint] = useState('')
@@ -200,8 +192,6 @@ export function SecretGift() {
         return
       }
       setNote(result.note)
-      setReporting('idle')
-      setReportHint('')
       setCounts((c) => ({
         ...c,
         giftsLeft: result.giftsLeft,
@@ -286,32 +276,27 @@ export function SecretGift() {
     setScreen('sent')
   }
 
+  /**
+   * Reports the note, for ReportMenu: null once it's in, or what to tell the
+   * reader if it isn't.
+   */
   async function sendReport(reason: ReportReason) {
     const id = note?.id
-    if (!id || reporting === 'sending') return
-    setReporting('sending')
-    setReportHint('')
+    if (!id) return 'Couldn’t send that just now. Try again in a moment.'
     const result = await report(id, reason)
-    if (result.ok) {
-      setReporting('done')
-      return
-    }
-    setReporting('choosing')
-    const wait = result.retryAt && waitFor(result.retryAt - Date.now())
-    setReportHint(
-      !wait
-        ? 'Couldn’t send that just now. Try again in a moment.'
-        : result.network
-          ? `${NETWORK_LIMIT} Try again in ${wait}.`
-          : `You’ve reported all you can for today. Try again in ${wait}.`,
-    )
+    if (result.ok) return null
+    if (!result.retryAt)
+      return 'Couldn’t send that just now. Try again in a moment.'
+    const wait = waitFor(result.retryAt - Date.now())
+    return result.network
+      ? `${NETWORK_LIMIT} Try again in ${wait}.`
+      : `You’ve reported all you can for today. Try again in ${wait}.`
   }
 
-  async function castVote(value: 1 | -1) {
+  async function castVote(next: Vote) {
     const id = note?.id
     if (!note || !id) return
     const before = note
-    const next = note.myVote === value ? 0 : value
     setNote({ ...note, myVote: next, score: note.score - note.myVote + next })
     try {
       const saved = await vote(id, next)
@@ -388,15 +373,12 @@ export function SecretGift() {
                     · {scene.label}
                   </span>
                 </h2>
-                <button
-                  type="button"
-                  className="btn btn-icon"
-                  aria-label="Show note"
-                  aria-pressed={clear}
-                  onClick={() => setClear((c) => !c)}
-                >
-                  {clear ? <EyeOffIcon /> : <EyeIcon />}
-                </button>
+                <IconToggle
+                  label="Show note"
+                  icon={clear ? <EyeOffIcon /> : <EyeIcon />}
+                  pressed={clear}
+                  onPressedChange={setClear}
+                />
                 <FrostyWindow
                   text={note.text}
                   sceneUrl={scene.url}
@@ -409,37 +391,11 @@ export function SecretGift() {
               </p>
               {note.id && (
                 <div className="mt-3.5 flex items-center justify-between gap-3">
-                  <div
-                    role="group"
-                    aria-label="Rate this note"
-                    className="flex items-center gap-1.5"
-                  >
-                    <button
-                      type="button"
-                      className="btn btn-icon"
-                      aria-label="Upvote"
-                      aria-pressed={note.myVote === 1}
-                      onClick={() => void castVote(1)}
-                    >
-                      <ArrowIcon up />
-                    </button>
-                    <p
-                      aria-live="polite"
-                      className="m-0 min-w-11 text-center text-base leading-5 font-extrabold tabular-nums"
-                    >
-                      <span className="sr-only">Score </span>
-                      {signed.format(note.score)}
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-icon"
-                      aria-label="Downvote"
-                      aria-pressed={note.myVote === -1}
-                      onClick={() => void castVote(-1)}
-                    >
-                      <ArrowIcon />
-                    </button>
-                  </div>
+                  <VoteToggle
+                    vote={note.myVote as Vote}
+                    score={note.score}
+                    onVote={(next) => void castVote(next)}
+                  />
                   {note.views !== undefined && (
                     <GiftTag hole="var(--color-cream)">
                       viewed {count.format(note.views)}×
@@ -455,53 +411,7 @@ export function SecretGift() {
                   ? 'Got it. You won’t get this note again.'
                   : ''}
               </p>
-              {note.id && (
-                <div className="mt-2.5">
-                  {reporting === 'idle' && (
-                    <button
-                      type="button"
-                      className="m-0 cursor-pointer border-0 bg-transparent p-0 text-sm leading-5 font-semibold text-muted underline underline-offset-2"
-                      onClick={() => setReporting('choosing')}
-                    >
-                      Report this note
-                    </button>
-                  )}
-                  {(reporting === 'choosing' || reporting === 'sending') && (
-                    <fieldset className="m-0 min-w-0 border-0 p-0">
-                      <legend className="p-0 text-sm leading-5 font-bold">
-                        What’s wrong with it?
-                      </legend>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {REPORT_REASONS.map(({ reason, label }) => (
-                          <button
-                            key={reason}
-                            type="button"
-                            className="btn btn-small"
-                            onClick={() => void sendReport(reason)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          onClick={() => setReporting('idle')}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </fieldset>
-                  )}
-                  <p
-                    aria-live="polite"
-                    className="mt-2 text-sm leading-5 text-muted empty:mt-0"
-                  >
-                    {reporting === 'done'
-                      ? 'Thanks for telling us. A person will look at it, and you won’t get this note again.'
-                      : reportHint}
-                  </p>
-                </div>
-              )}
+              {note.id && <ReportMenu key={note.id} onReport={sendReport} />}
               <div className="mt-4 flex gap-2.5">
                 <Button grow onClick={startWriting}>
                   Write a note
@@ -721,66 +631,4 @@ function waitFor(ms: number) {
 
 function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
-function EyeIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  )
-}
-
-function EyeOffIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-      <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-      <path d="m2 2 20 20" />
-    </svg>
-  )
-}
-
-function ArrowIcon({ up = false }: { up?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {up ? (
-        <>
-          <path d="m5 12 7-7 7 7" />
-          <path d="M12 19V5" />
-        </>
-      ) : (
-        <>
-          <path d="M12 5v14" />
-          <path d="m19 12-7 7-7-7" />
-        </>
-      )}
-    </svg>
-  )
 }
