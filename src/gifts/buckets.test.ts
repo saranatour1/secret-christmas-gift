@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test'
 import authTest from '@convex-dev/auth/test'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
+import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { api } from '../../convex/_generated/api'
@@ -20,6 +21,7 @@ function setup() {
   const t = convexTest(schema, modules)
   authTest.registerCore(t)
   rateLimiterTest.register(t)
+  workpoolTest.register(t, 'noteCheckPool')
   return t
 }
 

@@ -6,8 +6,15 @@ import {
   NOTES_PER_DAY,
   NOTE_MAX_LENGTH,
 } from '../../convex/daily'
-import { openGift, today as loadToday, vote, writeNote } from '../gifts'
+import {
+  checkNote,
+  openGift,
+  today as loadToday,
+  vote,
+  writeNote,
+} from '../gifts'
 import type { Note, Opened, Sent, Today } from '../gifts'
+import type { Reason } from '../../convex/verdict'
 import { pickBackground } from '../gifts/backgrounds'
 import type { Background } from '../gifts/backgrounds'
 import { pickScene, timeOfDay } from '../gifts/scenes'
@@ -18,8 +25,22 @@ import { GiftTag } from './GiftTag'
 import { PhotoBackground } from './PhotoBackground'
 import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
+import { Support } from './Support'
 
-type Screen = 'wrapped' | 'opening' | 'revealed' | 'write' | 'sent' | 'limit'
+type Screen =
+  | 'wrapped'
+  | 'opening'
+  | 'revealed'
+  | 'write'
+  | 'checking'
+  | 'sent'
+  | 'rejected'
+  | 'distress'
+  | 'limit'
+
+/** How often, and how many times, to ask whether a sent note was checked. */
+const CHECK_EVERY = 1500
+const CHECK_TRIES = 40
 
 /**
  * Light on the table for each time of day: soft window light in the morning,
@@ -29,6 +50,17 @@ const LIGHTS: Record<TimeOfDay, string> = {
   morning: light('rgb(255 214 150 / 0.2)', 'rgb(20 8 2 / 0.4)'),
   midday: light('rgb(255 236 205 / 0.14)', 'rgb(20 8 2 / 0.32)'),
   night: light('rgb(255 170 90 / 0.22)', 'rgb(10 4 1 / 0.6)'),
+}
+
+/** Why a note can't go out, as told to its writer. */
+const REJECTED: Record<Reason, string> = {
+  spam: 'It reads like spam.',
+  ad: 'Notes can’t advertise anything.',
+  gibberish: 'We couldn’t read it as a note.',
+  mean: 'It didn’t read as kind.',
+  personal_details:
+    'Notes can’t include names, contact details, or anything that points to a real person.',
+  prompt_injection: 'It reads like instructions, not a note for someone.',
 }
 
 const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
@@ -69,6 +101,10 @@ export function SecretGift() {
   const [hint, setHint] = useState('')
   const [openHint, setOpenHint] = useState('')
   const [sending, setSending] = useState(false)
+  const [sentNote, setSentNote] = useState('')
+  const [reviewed, setReviewed] = useState(true)
+  const [reasons, setReasons] = useState<Array<Reason>>([])
+  const [comfort, setComfort] = useState('')
   const [now, setNow] = useState(() => Date.now())
   const opening = useRef<Promise<Opened> | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -96,7 +132,7 @@ export function SecretGift() {
       firstScreen.current = false
       return
     }
-    if (screen !== 'opening') heading.current?.focus()
+    if (screen !== 'opening' && screen !== 'checking') heading.current?.focus()
   }, [screen])
 
   // Keeps the countdown on the limit screen current.
@@ -161,7 +197,11 @@ export function SecretGift() {
   }
 
   function startWriting() {
-    if (screen !== 'write' && screen !== 'sent') setBack(screen)
+    if (
+      !['write', 'checking', 'sent', 'rejected', 'distress'].includes(screen)
+    ) {
+      setBack(screen)
+    }
     setHint('')
     setScreen('write')
   }
@@ -173,8 +213,15 @@ export function SecretGift() {
     setSending(false)
     if (result.ok) {
       setCounts((c) => ({ ...c, notesLeft: result.notesLeft }))
+      setSentNote(draft)
       setDraft('')
-      setScreen('sent')
+      if (result.status === 'distress') {
+        setComfort(result.comfort)
+        setScreen('distress')
+        return
+      }
+      setScreen('checking')
+      await waitForCheck(result.noteId)
       return
     }
     if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
@@ -183,6 +230,33 @@ export function SecretGift() {
         ? `${HINTS[result.reason]} Try again in ${waitFor(result.retryAt - Date.now())}.`
         : HINTS[result.reason],
     )
+  }
+
+  /**
+   * Waits for the AI check on the visitor's note. A check that takes too long
+   * is left to finish on its own: the note joins the pool once it passes.
+   */
+  async function waitForCheck(noteId: Parameters<typeof checkNote>[0]) {
+    for (let i = 0; i < CHECK_TRIES; i++) {
+      await new Promise((done) => setTimeout(done, CHECK_EVERY))
+      const checked = await checkNote(noteId)
+      if (checked.status === 'pending') continue
+      if (checked.status === 'distress') {
+        setComfort(checked.comfort)
+        setScreen('distress')
+        return
+      }
+      if (checked.status === 'rejected') {
+        setReasons(checked.reasons)
+        setScreen('rejected')
+        return
+      }
+      setReviewed(checked.status === 'approved')
+      setScreen('sent')
+      return
+    }
+    setReviewed(false)
+    setScreen('sent')
   }
 
   async function castVote(value: 1 | -1) {
@@ -199,7 +273,7 @@ export function SecretGift() {
     }
   }
 
-  const writing = screen === 'write' || screen === 'sent'
+  const writing = ['write', 'checking', 'sent', 'rejected'].includes(screen)
   const tag = writing
     ? `${counts.notesLeft} ${counts.notesLeft === 1 ? 'note' : 'notes'} left today`
     : `${counts.giftsLeft} left today`
@@ -214,7 +288,9 @@ export function SecretGift() {
       />
       <Garland />
       <div className="relative mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-[18px] px-5 pt-16 pb-7 lg:max-w-[540px]">
-        {screen !== 'revealed' && <ScenePrint scene={scene} tag={tag} />}
+        {screen !== 'revealed' && screen !== 'distress' && (
+          <ScenePrint scene={scene} tag={tag} />
+        )}
 
         {(screen === 'wrapped' || screen === 'opening') && (
           <>
@@ -424,11 +500,73 @@ export function SecretGift() {
           </Message>
         )}
 
+        {screen === 'checking' && (
+          <section className="card rise p-[18px]" aria-busy="true">
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="text-[19px] leading-[26px] font-extrabold outline-none"
+            >
+              Reading your note…
+            </h2>
+            <p
+              aria-live="polite"
+              className="mt-1 text-[15px] leading-[22px] text-muted"
+            >
+              Every note is read before it goes to someone. This takes a few
+              seconds.
+            </p>
+          </section>
+        )}
+
+        {screen === 'distress' && (
+          <Support
+            heading={heading}
+            comfort={comfort}
+            writtenIn={sentNote}
+            onBack={() => setScreen(back)}
+          />
+        )}
+
+        {screen === 'rejected' && (
+          <Message
+            heading={heading}
+            title="This one can’t go out."
+            body={
+              <>
+                {reasons.map((r) => REJECTED[r]).join(' ')} Notes here are for
+                cheering up a stranger.
+              </>
+            }
+          >
+            {counts.notesLeft > 0 && (
+              <button
+                type="button"
+                className="btn flex-1"
+                onClick={startWriting}
+              >
+                Write another
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary flex-1"
+              onClick={() => setScreen(back)}
+            >
+              Back
+            </button>
+          </Message>
+        )}
+
         {screen === 'sent' && (
           <Message
             heading={heading}
             title="Sent."
-            body="Someone will open it soon."
+            body={
+              reviewed
+                ? 'Someone will open it soon.'
+                : 'A person will read it first, then it goes to someone.'
+            }
           >
             {counts.notesLeft > 0 && (
               <button

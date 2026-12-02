@@ -11,6 +11,8 @@ export type DealableNote = {
   /** The writer's browser ID. The built-in sayings have none. */
   visitorId?: string
   score?: number
+  /** The AI check's verdict: see noteCheck.ts. */
+  status?: string
 }
 
 /**
@@ -27,8 +29,8 @@ export function hasLink(text: string) {
 }
 
 /**
- * The notes `visitorId` can be given. Never their own, never one the
- * community has voted down to `HIDE_AT_SCORE` (the built-in sayings are
+ * The notes `visitorId` can be given. Never their own, never a written note
+ * the AI check hasn't approved, never one the community has voted down to `HIDE_AT_SCORE` (the built-in sayings are
  * exempt, so there's always something to give), and never one they voted
  * down themselves, unless that would leave nothing at all.
  */
@@ -40,7 +42,8 @@ export function dealableFor<N extends DealableNote>(
   const allowed = notes.filter(
     (n) =>
       n.visitorId !== visitorId &&
-      (n.visitorId === undefined || (n.score ?? 0) > HIDE_AT_SCORE),
+      (n.visitorId === undefined ||
+        (n.status === 'approved' && (n.score ?? 0) > HIDE_AT_SCORE)),
   )
   const wanted = allowed.filter((n) => votes[n._id] !== -1)
   return wanted.length > 0 ? wanted : allowed

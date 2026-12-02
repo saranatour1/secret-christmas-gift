@@ -5,6 +5,7 @@ import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
 import { messages } from '../../convex/messages'
+import type { Reason } from '../../convex/verdict'
 import { asVisitor } from '../session/client'
 
 /** An opened note. Without Convex it has no `id`, so it can't be voted on. */
@@ -34,11 +35,15 @@ export type Today = {
 }
 
 /**
+ * A note that was sent is pending until the AI check reads it. A note that
+ * reads as its writer struggling isn't sent: it comes back with a kind note.
  * `limit` is the visitor's daily limit, and `busy` the limit on everyone's
- * notes together, or on new sessions; both say when to try again.
+ * notes together, on AI checks, or on new sessions; both say when to try
+ * again.
  */
 export type Sent =
-  | { ok: true; notesLeft: number }
+  | { ok: true; status: 'pending'; noteId: Id<'notes'>; notesLeft: number }
+  | { ok: true; status: 'distress'; comfort: string; notesLeft: number }
   | { ok: false; reason: 'limit' | 'busy'; retryAt: number }
   | {
       ok: false
@@ -126,6 +131,23 @@ export async function writeNote(text: string): Promise<Sent> {
     const retryAt = Date.now() + error.data.retryAfter
     const reason = error.data.name === 'submit_session' ? 'limit' : 'busy'
     return { ok: false, reason, retryAt }
+  }
+}
+
+/** What the AI check made of the visitor's note, so far. */
+export type Checked =
+  | { status: 'pending' | 'approved' | 'needs_review' }
+  | { status: 'rejected'; reasons: Array<Reason> }
+  | { status: 'distress'; comfort: string }
+
+/** Asks once where the visitor's note is. Pending when Convex can't say. */
+export async function checkNote(noteId: Id<'notes'>): Promise<Checked> {
+  const c = convex()
+  if (!c) return { status: 'pending' }
+  try {
+    return await asThem(c, () => c.query(api.noteCheck.status, { noteId }))
+  } catch {
+    return { status: 'pending' }
   }
 }
 

@@ -1,6 +1,8 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
+import { vNoteStatus, vReason } from './verdict'
+
 /**
  * One card in a deck, from before decks kept only recent notes. Image and
  * message cards are older still. Decks are rewritten without them the next
@@ -42,12 +44,26 @@ export default defineSchema({
      */
     visitorId: v.optional(v.string()),
     /**
+     * Where the AI check is: see noteCheck.ts. Only approved notes are given
+     * out. The sayings have none. Notes from before checks have none either,
+     * and wait for noteCheck:checkOlderNotes.
+     */
+    status: v.optional(vNoteStatus),
+    /** Why a rejected note was rejected. */
+    reasons: v.optional(v.array(vReason)),
+    /**
      * A random number from 0 to 1 that orders notes randomly, so a gift can
      * be picked from a small random sample instead of reading every note.
      * Notes from before it get one the next time a gift is opened.
      */
     rand: v.optional(v.number()),
+    /**
+     * When a person last decided on the note, approving or rejecting it in
+     * the Convex dashboard (see review.ts). Unset while only the AI has.
+     */
+    reviewedAt: v.optional(v.number()),
   })
+    .index('by_status', ['status'])
     .index('by_rand', ['rand'])
     .index('by_writer', ['visitorId']),
   // Each visitor's own state: the notes they've had lately, and their votes.

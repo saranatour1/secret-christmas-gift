@@ -26,8 +26,8 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  *   from many sessions still runs dry.
  * - `session_create`: new sessions, about 300 an hour, against farming
  *   sessions to get around the per-session limits.
- * - `ai_check_global` and `ai_check_global_daily`: AI moderation calls,
- *   about 200 an hour and at most 2,000 a day. Used by moderation, later.
+ * - `ai_check_global` and `ai_check_global_daily`: AI checks of new notes
+ *   (see noteCheck.ts), about 200 an hour and at most 2,000 a day.
  */
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
   submit_global: { kind: 'token bucket', rate: 60, period: HOUR },
