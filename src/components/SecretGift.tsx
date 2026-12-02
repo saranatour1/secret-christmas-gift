@@ -1,190 +1,540 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AnimationEvent, CSSProperties } from 'react'
+import type { ReactNode, RefObject } from 'react'
 
-import { openGift } from '../gifts'
-import type { Gift } from '../gifts'
-import { loadParallax } from '../gifts/parallax'
-import { NoteForm } from './NoteForm'
-import { themeFromImage } from '../gifts/theme'
-import type { Theme } from '../gifts/theme'
+import {
+  GIFTS_PER_DAY,
+  NOTES_PER_DAY,
+  NOTE_MAX_LENGTH,
+} from '../../convex/daily'
+import { openGift, today as loadToday, vote, writeNote } from '../gifts'
+import type { Note, Opened, Sent, Today } from '../gifts'
+import { pickScene, timeOfDay } from '../gifts/scenes'
+import type { Scene, TimeOfDay } from '../gifts/scenes'
+import { FrostyWindow } from './FrostyWindow'
+import { Garland } from './Garland'
+import { GiftTag } from './GiftTag'
+import { Present } from './Present'
+import { ScenePrint } from './ScenePrint'
 
-/** A gift from the visitor's deck, with what the reveal needs already loaded. */
-type Opened = {
-  gift: Gift
-  /** Width / height of an image gift, once it has loaded. */
-  aspectRatio?: number
-  /** Colors from an image gift, for the page and card. */
-  theme?: Theme
-  /** Whether to show an image gift with the depth parallax effect. */
-  parallax: boolean
+type Screen = 'wrapped' | 'opening' | 'revealed' | 'write' | 'sent' | 'limit'
+
+/**
+ * Light on the table for each time of day: soft window light in the morning,
+ * bright at midday, a low amber glow at night. The edges fall off a little.
+ */
+const LIGHTS: Record<TimeOfDay, string> = {
+  morning: light('rgb(255 214 150 / 0.2)', 'rgb(20 8 2 / 0.4)'),
+  midday: light('rgb(255 236 205 / 0.14)', 'rgb(20 8 2 / 0.32)'),
+  night: light('rgb(255 170 90 / 0.22)', 'rgb(10 4 1 / 0.6)'),
 }
 
-type State =
-  | { phase: 'wrapped' }
-  | { phase: 'opening' }
-  | { phase: 'open'; opened: Opened }
+const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
+  empty: 'Write something first.',
+  'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
+  limit: "You've sent all your notes for today.",
+  offline: "Couldn't send it just now. Try again in a moment.",
+}
+
+const count = new Intl.NumberFormat()
+const signed = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero' })
+const hours = new Intl.NumberFormat(undefined, {
+  style: 'unit',
+  unit: 'hour',
+  unitDisplay: 'narrow',
+})
+const minutes = new Intl.NumberFormat(undefined, {
+  style: 'unit',
+  unit: 'minute',
+  unitDisplay: 'narrow',
+})
 
 export function SecretGift() {
-  const [state, setState] = useState<State>({ phase: 'wrapped' })
-  const revealRef = useRef<HTMLDivElement>(null)
-  const lidOffRef = useRef<() => void>(undefined)
+  const [screen, setScreen] = useState<Screen>('wrapped')
+  const [back, setBack] = useState<Screen>('wrapped')
+  const [counts, setCounts] = useState<Today>({
+    giftsLeft: GIFTS_PER_DAY,
+    notesLeft: NOTES_PER_DAY,
+  })
+  const [time, setTime] = useState<TimeOfDay>()
+  const [scene, setScene] = useState<Scene>()
+  const [note, setNote] = useState<Note>()
+  const [clear, setClear] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [hint, setHint] = useState('')
+  const [sending, setSending] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const opening = useRef<Promise<Opened> | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const firstScreen = useRef(true)
 
+  // The scene follows the visitor's own clock, so it's picked in the browser.
   useEffect(() => {
-    if (state.phase === 'open') revealRef.current?.focus()
-  }, [state.phase])
+    const t = timeOfDay(new Date().getHours())
+    setTime(t)
+    setScene(pickScene(t))
+    let live = true
+    void loadToday().then((c) => {
+      if (live) setCounts(c)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
 
-  // The gift is fetched on tap, in the browser, so the server-rendered page is
-  // always the same wrapped present. Everything the reveal needs loads while
-  // the lid comes off.
-  async function unwrap() {
-    if (state.phase !== 'wrapped') return
-    const reduceMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches
-    setState({ phase: 'opening' })
-    const lidOff = reduceMotion
-      ? Promise.resolve()
-      : new Promise<void>((resolve) => (lidOffRef.current = resolve))
-    const [opened] = await Promise.all([prepare(!reduceMotion), lidOff])
-    setState({ phase: 'open', opened })
+  // Each new screen's heading takes focus, for keyboard and screen reader users.
+  useEffect(() => {
+    if (firstScreen.current) {
+      firstScreen.current = false
+      return
+    }
+    if (screen !== 'opening') heading.current?.focus()
+  }, [screen])
+
+  // Keeps the countdown on the limit screen current.
+  useEffect(() => {
+    if (screen !== 'limit') return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [screen])
+
+  function open() {
+    if (screen !== 'wrapped') return
+    if (counts.giftsLeft === 0) {
+      setScreen('limit')
+      return
+    }
+    opening.current = openGift()
+    setScreen('opening')
   }
 
-  function handleAnimationEnd(event: AnimationEvent) {
-    if (event.animationName === 'gift-lid-off') lidOffRef.current?.()
+  function opened() {
+    void opening.current?.then((result) => {
+      if (result.kind === 'limit') {
+        setCounts((c) => ({ ...c, giftsLeft: 0 }))
+        setScreen('limit')
+        return
+      }
+      setNote(result.note)
+      setCounts((c) => ({ ...c, giftsLeft: result.giftsLeft }))
+      setClear(reducedMotion())
+      setScreen('revealed')
+    })
   }
 
-  const theme = state.phase === 'open' ? state.opened.theme : undefined
+  function openAnother() {
+    if (counts.giftsLeft === 0) {
+      setScreen('limit')
+      return
+    }
+    if (time) setScene((s) => pickScene(time, s?.key))
+    setScreen('wrapped')
+  }
+
+  function startWriting() {
+    if (screen !== 'write' && screen !== 'sent') setBack(screen)
+    setHint('')
+    setScreen('write')
+  }
+
+  async function send() {
+    if (sending) return
+    setSending(true)
+    const result = await writeNote(draft)
+    setSending(false)
+    if (result.ok) {
+      setCounts((c) => ({ ...c, notesLeft: result.notesLeft }))
+      setDraft('')
+      setScreen('sent')
+      return
+    }
+    if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
+    setHint(HINTS[result.reason])
+  }
+
+  async function castVote(value: 1 | -1) {
+    const id = note?.id
+    if (!note || !id) return
+    const before = note
+    const next = note.myVote === value ? 0 : value
+    setNote({ ...note, myVote: next, score: note.score - note.myVote + next })
+    try {
+      const saved = await vote(id, next)
+      setNote((n) => (n && n.id === id ? { ...n, ...saved } : n))
+    } catch {
+      setNote((n) => (n && n.id === id ? before : n))
+    }
+  }
+
+  const writing = screen === 'write' || screen === 'sent'
+  const tag = writing
+    ? `${counts.notesLeft} ${counts.notesLeft === 1 ? 'note' : 'notes'} left today`
+    : `${counts.giftsLeft} left today`
 
   return (
-    <main
-      className="gift-page snowfall flex min-h-screen flex-col items-center justify-center px-4 py-16 text-center"
-      style={themeStyle(theme)}
-    >
-      {state.phase === 'open' ? (
-        <>
-          <div
-            ref={revealRef}
-            tabIndex={-1}
-            className="gift-reveal w-full max-w-lg rounded-3xl bg-(--card) p-6 text-(--ink) shadow-2xl outline-none sm:p-10"
-          >
-            <p className="text-sm font-semibold tracking-widest text-(--accent) uppercase">
-              Your secret gift
-            </p>
-            <Reveal opened={state.opened} />
+    <main className="table-top relative flex min-h-screen flex-col overflow-hidden text-ink">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-[background] duration-700"
+        style={{ background: time ? LIGHTS[time] : undefined }}
+      />
+      <Garland />
+      <div className="relative mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-[18px] px-5 pt-16 pb-7 lg:max-w-[540px]">
+        {screen !== 'revealed' && <ScenePrint scene={scene} tag={tag} />}
+
+        {(screen === 'wrapped' || screen === 'opening') && (
+          <>
+            <Present
+              opening={screen === 'opening'}
+              onOpen={open}
+              onOpened={opened}
+            />
+            <section className="card flex items-center justify-between gap-3.5 py-[18px] pr-[18px] pl-5">
+              <div className="min-w-0">
+                <h1
+                  ref={heading}
+                  tabIndex={-1}
+                  className="text-[19px] leading-[26px] font-extrabold outline-none"
+                >
+                  Someone left you a gift.
+                </h1>
+                <p className="mt-1 text-[15px] leading-[22px] text-muted">
+                  Tap the box to open it.
+                </p>
+              </div>
+              <button type="button" className="btn" onClick={startWriting}>
+                Write a note
+              </button>
+            </section>
+          </>
+        )}
+
+        {screen === 'revealed' && note && scene && (
+          <div className="relative mt-3">
+            <GiftTag
+              live
+              className="absolute -top-4 -right-2 z-10 rotate-[6deg]"
+            >
+              {tag}
+            </GiftTag>
+            <section className="card rise p-[18px]">
+              <div className="grid grid-cols-[minmax(0,1fr)_40px] items-center gap-y-3.5">
+                <h2
+                  ref={heading}
+                  tabIndex={-1}
+                  className="text-lg leading-[26px] font-extrabold outline-none"
+                >
+                  A note for you{' '}
+                  <span className="text-sm font-semibold text-muted">
+                    · {scene.label}
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label="Show note"
+                  aria-pressed={clear}
+                  onClick={() => setClear((c) => !c)}
+                >
+                  {clear ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+                <FrostyWindow
+                  text={note.text}
+                  sceneUrl={scene.url}
+                  clear={clear}
+                />
+              </div>
+              <p className="sr-only">{note.text}</p>
+              <p className="mt-2.5 text-sm leading-5 text-muted">
+                Wipe the frosty window to read it, or press the eye.
+              </p>
+              {note.id && (
+                <div className="mt-3.5 flex items-center justify-between gap-3">
+                  <div
+                    role="group"
+                    aria-label="Rate this note"
+                    className="flex items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-icon"
+                      aria-label="Upvote"
+                      aria-pressed={note.myVote === 1}
+                      onClick={() => void castVote(1)}
+                    >
+                      <ArrowIcon up />
+                    </button>
+                    <p
+                      aria-live="polite"
+                      className="m-0 min-w-11 text-center text-base leading-5 font-extrabold tabular-nums"
+                    >
+                      <span className="sr-only">Score </span>
+                      {signed.format(note.score)}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-icon"
+                      aria-label="Downvote"
+                      aria-pressed={note.myVote === -1}
+                      onClick={() => void castVote(-1)}
+                    >
+                      <ArrowIcon />
+                    </button>
+                  </div>
+                  {note.views !== undefined && (
+                    <GiftTag hole="var(--color-cream)">
+                      viewed {count.format(note.views)}×
+                    </GiftTag>
+                  )}
+                </div>
+              )}
+              <div className="mt-4 flex gap-2.5">
+                <button
+                  type="button"
+                  className="btn flex-1"
+                  onClick={startWriting}
+                >
+                  Write a note
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary flex-1"
+                  onClick={openAnother}
+                >
+                  Open another
+                </button>
+              </div>
+            </section>
           </div>
-          <NoteForm />
-        </>
-      ) : (
-        <>
-          <h1 className="text-4xl font-bold tracking-tight text-balance sm:text-5xl">
-            Someone left you a gift
-          </h1>
-          <p className="mt-4 text-lg text-frost">
-            It's wrapped and waiting. Tap the present to open it.
-          </p>
-          <button
-            type="button"
-            onClick={unwrap}
-            onAnimationEnd={handleAnimationEnd}
-            aria-label="Open your gift"
-            data-phase={state.phase}
-            className="gift mt-14"
+        )}
+
+        {screen === 'write' && counts.notesLeft > 0 && (
+          <section className="card rise p-[18px]">
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="text-[19px] leading-[26px] font-extrabold outline-none"
+            >
+              Write a note
+            </h2>
+            <p className="mt-1 text-[15px] leading-[22px] text-muted">
+              It goes to someone at random. No names, ever.
+            </p>
+            <label htmlFor="note-text" className="sr-only">
+              Your note
+            </label>
+            <textarea
+              id="note-text"
+              className="field mt-3.5 block w-full resize-none rounded-xl border-0 bg-paper px-3.5 py-3 font-hand text-lg leading-[27px] font-medium text-ink shadow-[inset_0_0_0_1.5px_#d9bd98]"
+              rows={4}
+              maxLength={NOTE_MAX_LENGTH}
+              placeholder="You're doing better than you think."
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setHint('')
+              }}
+            />
+            <p
+              aria-live="polite"
+              className="mt-2 flex justify-between gap-3 text-[13px] leading-[18px] text-muted"
+            >
+              <span>{hint}</span>
+              <span className="tabular-nums">
+                {draft.length}/{NOTE_MAX_LENGTH}
+              </span>
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                className="btn flex-1"
+                onClick={() => setScreen(back)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary flex-1"
+                onClick={() => void send()}
+              >
+                {sending ? 'Sending…' : 'Send'}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {screen === 'write' && counts.notesLeft === 0 && (
+          <Message
+            heading={heading}
+            title="No notes left today"
+            body="You can write more after midnight."
           >
-            <span className="gift-lid">
-              <span className="gift-bow" />
-            </span>
-            <span className="gift-body" />
-          </button>
-        </>
-      )}
+            <button
+              type="button"
+              className="btn flex-1"
+              onClick={() => setScreen(back)}
+            >
+              Back
+            </button>
+          </Message>
+        )}
+
+        {screen === 'sent' && (
+          <Message
+            heading={heading}
+            title="Sent."
+            body="Someone will open it soon."
+          >
+            {counts.notesLeft > 0 && (
+              <button
+                type="button"
+                className="btn flex-1"
+                onClick={startWriting}
+              >
+                Write another
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary flex-1"
+              onClick={() => setScreen(back)}
+            >
+              Back
+            </button>
+          </Message>
+        )}
+
+        {screen === 'limit' && (
+          <Message
+            heading={heading}
+            title="That's all for today."
+            body={
+              <>
+                You've opened all {GIFTS_PER_DAY}. Your next gift is ready in{' '}
+                <strong className="text-ink">{untilMidnight(now)}</strong>.
+              </>
+            }
+          >
+            <button
+              type="button"
+              className="btn btn-primary flex-1"
+              onClick={startWriting}
+            >
+              Write a note
+            </button>
+          </Message>
+        )}
+      </div>
     </main>
   )
 }
 
-function Reveal({ opened }: { opened: Opened }) {
-  const { gift, aspectRatio, parallax } = opened
-  if (gift.kind === 'message') {
-    // Long notes get a smaller size, so they still fit the card.
-    const size =
-      gift.text.length > 120 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
-    return (
-      <>
-        <p className={`mt-6 leading-snug font-semibold text-balance ${size}`}>
-          {gift.text}
-        </p>
-        {gift.fromVisitor && (
-          <p className="mt-4 text-sm text-(--ink)/75">
-            Written by someone who was here before you.
-          </p>
-        )}
-      </>
-    )
-  }
-  // crossOrigin lets the page read the picture's pixels, for its colors and
-  // depth, from the copy already loaded in prepare().
-  return parallax ? (
-    <img-auto-parallax
-      src={gift.url}
-      alt={gift.alt}
-      crossOrigin="anonymous"
-      idle="sway"
-      className="mx-auto mt-6 block overflow-hidden rounded-2xl"
-      style={pictureSize(aspectRatio)}
-    />
-  ) : (
-    <img
-      src={gift.url}
-      alt={gift.alt}
-      crossOrigin="anonymous"
-      className="mx-auto mt-6 block rounded-2xl"
-      style={pictureSize(aspectRatio)}
-    />
+function Message({
+  heading,
+  title,
+  body,
+  children,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>
+  title: string
+  body: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="card rise p-[18px]">
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="text-[19px] leading-[26px] font-extrabold outline-none"
+      >
+        {title}
+      </h2>
+      <p className="mt-1 text-[15px] leading-[22px] text-muted">{body}</p>
+      <div className="mt-4 flex gap-2.5">{children}</div>
+    </section>
   )
 }
 
-async function prepare(motion: boolean): Promise<Opened> {
-  const gift = await openGift()
-  if (gift.kind === 'message') return { gift, parallax: false }
-  const [picture, parallax] = await Promise.all([
-    loadPicture(gift.url),
-    // The parallax effect is motion, so it's skipped for reduced motion.
-    motion ? loadParallax() : false,
-  ])
-  return { gift, ...picture, parallax }
+function light(glow: string, edges: string) {
+  return `radial-gradient(90% 55% at 50% 0%, ${glow} 0%, transparent 70%), radial-gradient(140% 100% at 50% 45%, transparent 50%, ${edges} 100%)`
 }
 
-/** Loads a picture and reads its size and colors. Empty if it fails to load. */
-async function loadPicture(
-  src: string,
-): Promise<{ aspectRatio?: number; theme?: Theme }> {
-  const picture = new Image()
-  picture.crossOrigin = 'anonymous'
-  picture.src = src
-  try {
-    await picture.decode()
-  } catch {
-    return {}
-  }
-  return {
-    aspectRatio: picture.naturalWidth / picture.naturalHeight,
-    theme: themeFromImage(picture),
-  }
+/** Time until the visitor's next local midnight, like "6h 42min". */
+function untilMidnight(now: number) {
+  const date = new Date(now)
+  const midnight = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() + 1,
+  )
+  const left = Math.max(1, Math.ceil((midnight.getTime() - now) / 60_000))
+  const h = Math.floor(left / 60)
+  const m = left % 60
+  return h > 0 ? `${hours.format(h)} ${minutes.format(m)}` : minutes.format(m)
 }
 
-/** As wide as the card allows, but never taller than 60% of the screen. */
-function pictureSize(aspectRatio: number | undefined): CSSProperties {
-  if (!aspectRatio) return { maxWidth: '100%' }
-  return { aspectRatio, width: `min(100%, ${60 * aspectRatio}vh)` }
+function reducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function themeStyle(theme: Theme | undefined) {
-  if (!theme) return undefined
-  return {
-    '--page': theme.page,
-    '--card': theme.card,
-    '--ink': theme.ink,
-    '--accent': theme.accent,
-    // The warm glow at the bottom of the page, in the card's color instead.
-    '--glow': 'color-mix(in srgb, var(--card) 16%, transparent)',
-  } as CSSProperties
+function EyeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
+function EyeOffIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      <path d="m2 2 20 20" />
+    </svg>
+  )
+}
+
+function ArrowIcon({ up = false }: { up?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {up ? (
+        <>
+          <path d="m5 12 7-7 7 7" />
+          <path d="M12 19V5" />
+        </>
+      ) : (
+        <>
+          <path d="M12 5v14" />
+          <path d="m19 12-7 7-7-7" />
+        </>
+      )}
+    </svg>
+  )
 }

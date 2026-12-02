@@ -279,7 +279,10 @@ const config = defineConfig({
   },
   plugins: lazyPlugins(() => [
     devtools(),
-    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    // Tests run in Node, not in the Workers runtime.
+    ...(process.env.VITEST
+      ? []
+      : [cloudflare({ viteEnvironment: { name: 'ssr' } })]),
     tailwindcss(),
     tanstackStart(),
     viteReact(),

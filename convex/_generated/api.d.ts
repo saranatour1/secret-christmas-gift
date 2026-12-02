@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as daily from "../daily.js";
+import type * as deck from "../deck.js";
 import type * as gifts from "../gifts.js";
 import type * as messages from "../messages.js";
 
@@ -18,6 +20,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  daily: typeof daily;
+  deck: typeof deck;
   gifts: typeof gifts;
   messages: typeof messages;
 }>;
