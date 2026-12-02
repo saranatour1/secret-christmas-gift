@@ -1,9 +1,9 @@
-// Tests for the backend's plain functions: when days start, and dealing.
+// Tests for the backend's plain functions: when days start, and choosing notes.
 // They live here, not in convex/, so Convex doesn't try to deploy them.
 import { describe, expect, it } from 'vite-plus/test'
 
 import { DAY, windowStart } from '../../convex/daily'
-import { deal } from '../../convex/deck'
+import { RECENT_MAX, choose } from '../../convex/deck'
 
 /** A repeatable stand-in for Math.random. */
 function seeded(seed: number) {
@@ -28,52 +28,54 @@ describe('windowStart', () => {
   })
 })
 
-describe('deal', () => {
-  const key = (card: string) => card
+describe('choose', () => {
+  const notes = (...ids: Array<string>) => ids.map((_id) => ({ _id }))
 
-  function dealAll(pool: Array<string>, times: number, random = seeded(1)) {
-    let deck = { upcoming: [] as Array<string>, seen: [] as Array<string> }
-    const dealt: Array<string> = []
+  /** Picks `times` notes in a row from `pool`, carrying the recent list. */
+  function pickAll(pool: Array<{ _id: string }>, times: number, seed = 1) {
+    const random = seeded(seed)
+    let recent: Array<string> = []
+    const picked: Array<string> = []
     for (let i = 0; i < times; i++) {
-      const next = deal(deck, pool, key, random)
+      const next = choose(pool, recent, random)
       if (!next) break
-      dealt.push(next.next)
-      deck = next
+      picked.push(next.note._id)
+      recent = next.recent
     }
-    return { dealt, deck }
+    return { picked, recent }
   }
 
-  it('deals every card once before any repeats', () => {
-    const pool = ['a', 'b', 'c', 'd', 'e']
-    const { dealt } = dealAll(pool, 5)
-    expect([...dealt].sort()).toEqual(pool)
+  it('gives every note once before any repeats', () => {
+    const pool = notes('a', 'b', 'c', 'd', 'e')
+    const { picked } = pickAll(pool, 5)
+    expect([...picked].sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
   })
 
-  it('never starts a new round with the last card dealt', () => {
-    const pool = ['a', 'b', 'c']
+  it('never starts a new round with the last note given', () => {
+    const pool = notes('a', 'b', 'c')
     for (let seed = 1; seed < 40; seed++) {
-      const { dealt } = dealAll(pool, 9, seeded(seed))
-      for (let i = 1; i < dealt.length; i++) {
-        expect(dealt[i]).not.toBe(dealt[i - 1])
+      const { picked } = pickAll(pool, 9, seed)
+      for (let i = 1; i < picked.length; i++) {
+        expect(picked[i]).not.toBe(picked[i - 1])
       }
     }
   })
 
-  it('drops cards that left the pool and adds new ones', () => {
-    const { deck } = dealAll(['a', 'b', 'c'], 1)
-    const rest: Array<string> = []
-    let current = deck
-    for (let i = 0; i < 3; i++) {
-      const next = deal(current, ['b', 'c', 'new'], key, seeded(7))
-      if (!next) break
-      rest.push(next.next)
-      current = next
-    }
-    expect(rest).not.toContain('a')
-    expect(rest).toContain('new')
+  it('picks new notes once they appear', () => {
+    const first = pickAll(notes('a', 'b'), 2)
+    const next = choose(notes('a', 'b', 'new'), first.recent, seeded(3))
+    expect(next?.note._id).toBe('new')
   })
 
-  it('deals nothing from an empty pool', () => {
-    expect(deal({ upcoming: [], seen: [] }, [], key)).toBeUndefined()
+  it('remembers at most RECENT_MAX notes', () => {
+    const pool = notes(
+      ...Array.from({ length: RECENT_MAX + 20 }, (_, i) => `n${i}`),
+    )
+    const { recent } = pickAll(pool, RECENT_MAX + 20)
+    expect(recent).toHaveLength(RECENT_MAX)
+  })
+
+  it('picks nothing from an empty sample', () => {
+    expect(choose([], ['a'])).toBeUndefined()
   })
 })
