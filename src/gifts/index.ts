@@ -14,11 +14,16 @@ export type Note = {
   myVote: number
 }
 
+/** `nextGiftAt` is when the next gift is ready, when none are left today. */
 export type Opened =
-  | { kind: 'note'; note: Note; giftsLeft: number }
-  | { kind: 'limit' }
+  | { kind: 'note'; note: Note; giftsLeft: number; nextGiftAt?: number }
+  | { kind: 'limit'; nextGiftAt: number }
 
-export type Today = { giftsLeft: number; notesLeft: number }
+export type Today = {
+  giftsLeft: number
+  notesLeft: number
+  nextGiftAt?: number
+}
 
 export type Sent =
   | { ok: true; notesLeft: number }
@@ -40,11 +45,17 @@ function convex() {
   return client
 }
 
+/** The visitor's ID, and their local midnight today, when their days start. */
 function visitor() {
   return {
     visitorId: visitorId(),
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    localMidnight: new Date().setHours(0, 0, 0, 0),
   }
+}
+
+/** A wait in milliseconds as the time it ends, or undefined for no wait. */
+function readyAt(wait: number) {
+  return wait > 0 ? Date.now() + wait : undefined
 }
 
 /** Gifts and notes left today. Without Convex, there are no limits to show. */
@@ -52,7 +63,11 @@ export async function today(): Promise<Today> {
   const c = convex()
   if (!c) return { giftsLeft: GIFTS_PER_DAY, notesLeft: NOTES_PER_DAY }
   try {
-    return await c.query(api.gifts.today, visitor())
+    const { giftsLeft, notesLeft, nextGiftIn } = await c.query(
+      api.gifts.today,
+      visitor(),
+    )
+    return { giftsLeft, notesLeft, nextGiftAt: readyAt(nextGiftIn) }
   } catch {
     return { giftsLeft: GIFTS_PER_DAY, notesLeft: NOTES_PER_DAY }
   }
@@ -64,9 +79,16 @@ export async function openGift(): Promise<Opened> {
   if (!c) return randomSaying()
   try {
     const opened = await c.mutation(api.gifts.openNext, visitor())
-    if (opened.kind === 'limit') return opened
-    const { id, text, views, score, myVote, giftsLeft } = opened
-    return { kind: 'note', note: { id, text, views, score, myVote }, giftsLeft }
+    if (opened.kind === 'limit') {
+      return { kind: 'limit', nextGiftAt: Date.now() + opened.nextGiftIn }
+    }
+    const { id, text, views, score, myVote, giftsLeft, nextGiftIn } = opened
+    return {
+      kind: 'note',
+      note: { id, text, views, score, myVote },
+      giftsLeft,
+      nextGiftAt: readyAt(nextGiftIn),
+    }
   } catch {
     return randomSaying()
   }

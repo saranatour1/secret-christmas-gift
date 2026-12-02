@@ -111,12 +111,20 @@ export function SecretGift() {
   function opened() {
     void opening.current?.then((result) => {
       if (result.kind === 'limit') {
-        setCounts((c) => ({ ...c, giftsLeft: 0 }))
+        setCounts((c) => ({
+          ...c,
+          giftsLeft: 0,
+          nextGiftAt: result.nextGiftAt,
+        }))
         setScreen('limit')
         return
       }
       setNote(result.note)
-      setCounts((c) => ({ ...c, giftsLeft: result.giftsLeft }))
+      setCounts((c) => ({
+        ...c,
+        giftsLeft: result.giftsLeft,
+        nextGiftAt: result.nextGiftAt,
+      }))
       setClear(reducedMotion())
       setScreen('revealed')
     })
@@ -410,8 +418,18 @@ export function SecretGift() {
             title="That's all for today."
             body={
               <>
-                You've opened all {GIFTS_PER_DAY}. Your next gift is ready in{' '}
-                <strong className="text-ink">{untilMidnight(now)}</strong>.
+                You've opened all {GIFTS_PER_DAY}. Your next gift is ready{' '}
+                {counts.nextGiftAt === undefined ? (
+                  'after midnight'
+                ) : (
+                  <>
+                    in{' '}
+                    <strong className="text-ink">
+                      {waitFor(counts.nextGiftAt - now)}
+                    </strong>
+                  </>
+                )}
+                .
               </>
             }
           >
@@ -459,15 +477,9 @@ function light(glow: string, edges: string) {
   return `radial-gradient(90% 55% at 50% 0%, ${glow} 0%, transparent 70%), radial-gradient(140% 100% at 50% 45%, transparent 50%, ${edges} 100%)`
 }
 
-/** Time until the visitor's next local midnight, like "6h 42min". */
-function untilMidnight(now: number) {
-  const date = new Date(now)
-  const midnight = new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate() + 1,
-  )
-  const left = Math.max(1, Math.ceil((midnight.getTime() - now) / 60_000))
+/** A wait in milliseconds, in hours and minutes, like "6h 42m". */
+function waitFor(ms: number) {
+  const left = Math.max(1, Math.ceil(ms / 60_000))
   const h = Math.floor(left / 60)
   const m = left % 60
   return h > 0 ? `${hours.format(h)} ${minutes.format(m)}` : minutes.format(m)

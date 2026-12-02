@@ -1,3 +1,6 @@
+// Daily limits, shared by the backend and the page. The backend enforces them
+// with the rate limiter component: see limits.ts.
+
 /** Gifts each visitor can open per day. */
 export const GIFTS_PER_DAY = 3
 /** Notes each visitor can send per day. */
@@ -5,40 +8,18 @@ export const NOTES_PER_DAY = 3
 /** The longest note, in characters. */
 export const NOTE_MAX_LENGTH = 280
 
-/** What a visitor has used today, in their own time zone. */
-export type Usage = { day: string; opened: number; sent: number }
-
-/** Whether `timeZone` is an IANA time zone this runtime knows. */
-export function isTimeZone(timeZone: string) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone })
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** The calendar date at `now` in `timeZone`, as YYYY-MM-DD. */
-export function dayIn(timeZone: string, now: number) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now)
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? ''
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
+/** One day, in milliseconds. */
+export const DAY = 24 * 60 * 60 * 1000
 
 /**
- * Today's usage: the saved counts if they're from today, else a fresh day.
- * Counts reset at the visitor's local midnight.
+ * When a visitor's days start: their local midnight today, as their browser
+ * reports it. A value that can't be today's midnight falls back to midnight
+ * UTC.
  */
-export function usageOn(
-  saved: Partial<Usage> | null | undefined,
-  today: string,
-): Usage {
-  if (saved?.day !== today) return { day: today, opened: 0, sent: 0 }
-  return { day: today, opened: saved.opened ?? 0, sent: saved.sent ?? 0 }
+export function windowStart(localMidnight: number, now: number) {
+  const plausible =
+    Number.isFinite(localMidnight) &&
+    localMidnight <= now &&
+    now - localMidnight < DAY
+  return plausible ? localMidnight : now - (now % DAY)
 }

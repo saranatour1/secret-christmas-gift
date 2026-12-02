@@ -2,36 +2,41 @@ import { ConvexError, v } from 'convex/values'
 import type { Infer } from 'convex/values'
 
 import { internalMutation, mutation, query } from './_generated/server'
-import type { MutationCtx, QueryCtx } from './_generated/server'
-import type { Doc, Id } from './_generated/dataModel'
-import {
-  GIFTS_PER_DAY,
-  NOTES_PER_DAY,
-  NOTE_MAX_LENGTH,
-  dayIn,
-  isTimeZone,
-  usageOn,
-} from './daily'
+import type { QueryCtx } from './_generated/server'
+import type { Id } from './_generated/dataModel'
+import { NOTE_MAX_LENGTH } from './daily'
 import { deal } from './deck'
+import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import type { deckEntry } from './schema'
 
 type Entry = Infer<typeof deckEntry>
 
-/** Who is asking: their browser's visitor ID and its time zone. */
-const visitor = { visitorId: v.string(), timeZone: v.string() }
+/**
+ * Who is asking: their browser's visitor ID, and their local midnight today
+ * (in milliseconds since 1970), which is when their days start.
+ */
+const visitor = { visitorId: v.string(), localMidnight: v.number() }
 
-/** Gifts and notes the visitor has left today. */
+/**
+ * Gifts and notes the visitor has left today, and how long until their next
+ * gift when they have none left, in milliseconds.
+ */
 export const today = query({
   args: visitor,
-  returns: v.object({ giftsLeft: v.number(), notesLeft: v.number() }),
-  handler: async (ctx, { visitorId, timeZone }) => {
+  returns: v.object({
+    giftsLeft: v.number(),
+    notesLeft: v.number(),
+    nextGiftIn: v.number(),
+  }),
+  handler: async (ctx, { visitorId, localMidnight }) => {
     checkVisitor(visitorId)
-    const deck = await deckOf(ctx, visitorId)
-    const usage = usageToday(deck, timeZone)
+    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
+    const notes = await left(ctx, 'writeNote', visitorId, localMidnight)
     return {
-      giftsLeft: Math.max(0, GIFTS_PER_DAY - usage.opened),
-      notesLeft: Math.max(0, NOTES_PER_DAY - usage.sent),
+      giftsLeft: gifts.count,
+      notesLeft: notes.count,
+      nextGiftIn: gifts.wait,
     }
   },
 })
@@ -52,14 +57,22 @@ export const openNext = mutation({
       score: v.number(),
       myVote: v.number(),
       giftsLeft: v.number(),
+      nextGiftIn: v.number(),
     }),
-    v.object({ kind: v.literal('limit') }),
+    v.object({ kind: v.literal('limit'), nextGiftIn: v.number() }),
   ),
-  handler: async (ctx, { visitorId, timeZone }) => {
+  handler: async (ctx, { visitorId, localMidnight }) => {
     checkVisitor(visitorId)
-    const deck = await deckOf(ctx, visitorId)
-    const usage = usageToday(deck, timeZone)
-    if (usage.opened >= GIFTS_PER_DAY) return { kind: 'limit' as const }
+    const allowed = await rateLimiter.limit(ctx, 'openGift', {
+      key: visitorId,
+      config: dailyLimit('openGift', localMidnight),
+    })
+    if (!allowed.ok) {
+      return {
+        kind: 'limit' as const,
+        nextGiftIn: Math.ceil(allowed.retryAfter),
+      }
+    }
 
     // The sayings in messages.ts join the notes the first time a gift is
     // opened, so there's always something to give.
@@ -73,6 +86,7 @@ export const openNext = mutation({
     // Nobody gets a note they wrote themselves.
     notes = notes.filter((n) => n.visitorId !== visitorId)
 
+    const deck = await deckOf(ctx, visitorId)
     const dealt = deal(
       { upcoming: deck?.upcoming ?? [], seen: deck?.seen ?? [] },
       notes.map((n): Entry => ({ note: n._id })),
@@ -84,15 +98,11 @@ export const openNext = mutation({
 
     const views = (note.views ?? 0) + 1
     await ctx.db.patch(note._id, { views })
-    const opened = usage.opened + 1
-    await saveDeck(ctx, deck, visitorId, timeZone, {
-      upcoming: dealt.upcoming,
-      seen: dealt.seen,
-      day: usage.day,
-      opened,
-      sent: usage.sent,
-    })
+    const cards = { upcoming: dealt.upcoming, seen: dealt.seen }
+    if (deck) await ctx.db.patch(deck._id, cards)
+    else await ctx.db.insert('decks', { visitorId, ...cards })
 
+    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
     return {
       kind: 'note' as const,
       id: note._id,
@@ -100,7 +110,8 @@ export const openNext = mutation({
       views,
       score: note.score ?? 0,
       myVote: deck?.votes?.[note._id] ?? 0,
-      giftsLeft: GIFTS_PER_DAY - opened,
+      giftsLeft: gifts.count,
+      nextGiftIn: gifts.wait,
     }
   },
 })
@@ -123,27 +134,27 @@ export const writeNote = mutation({
       notesLeft: v.number(),
     }),
   ),
-  handler: async (ctx, { visitorId, timeZone, text }) => {
+  handler: async (ctx, { visitorId, localMidnight, text }) => {
     checkVisitor(visitorId)
-    const deck = await deckOf(ctx, visitorId)
-    const usage = usageToday(deck, timeZone)
-    const notesLeft = Math.max(0, NOTES_PER_DAY - usage.sent)
     const note = text.trim()
-    if (notesLeft === 0)
-      return { ok: false as const, reason: 'limit' as const, notesLeft }
-    if (!note)
-      return { ok: false as const, reason: 'empty' as const, notesLeft }
-    if (note.length > NOTE_MAX_LENGTH) {
-      return { ok: false as const, reason: 'too-long' as const, notesLeft }
+    // A note that can't be sent doesn't count toward the limit.
+    if (!note || note.length > NOTE_MAX_LENGTH) {
+      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      const reason = note ? ('too-long' as const) : ('empty' as const)
+      return { ok: false as const, reason, notesLeft: count }
+    }
+
+    const allowed = await rateLimiter.limit(ctx, 'writeNote', {
+      key: visitorId,
+      config: dailyLimit('writeNote', localMidnight),
+    })
+    if (!allowed.ok) {
+      return { ok: false as const, reason: 'limit' as const, notesLeft: 0 }
     }
 
     await ctx.db.insert('notes', { text: note, views: 0, score: 0, visitorId })
-    await saveDeck(ctx, deck, visitorId, timeZone, {
-      day: usage.day,
-      opened: usage.opened,
-      sent: usage.sent + 1,
-    })
-    return { ok: true as const, notesLeft: notesLeft - 1 }
+    const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+    return { ok: true as const, notesLeft: count }
   },
 })
 
@@ -205,37 +216,6 @@ function deckOf(ctx: QueryCtx, visitorId: string) {
     .query('decks')
     .withIndex('by_visitor', (q) => q.eq('visitorId', visitorId))
     .unique()
-}
-
-/**
- * Today's usage, in the time zone the visitor first came from. Keeping that
- * zone stops a changed clock from resetting the limits early.
- */
-function usageToday(deck: Doc<'decks'> | null, timeZone: string) {
-  return usageOn(deck, dayIn(deck?.timeZone ?? timeZone, Date.now()))
-}
-
-async function saveDeck(
-  ctx: MutationCtx,
-  deck: Doc<'decks'> | null,
-  visitorId: string,
-  timeZone: string,
-  fields: Partial<Omit<Doc<'decks'>, '_id' | '_creationTime' | 'visitorId'>>,
-) {
-  // The first time zone seen for a visitor is kept, including for decks
-  // dealt before there were daily limits.
-  const zone = deck?.timeZone ?? (isTimeZone(timeZone) ? timeZone : 'UTC')
-  if (deck) {
-    await ctx.db.patch(deck._id, { ...fields, timeZone: zone })
-    return
-  }
-  await ctx.db.insert('decks', {
-    visitorId,
-    upcoming: [],
-    seen: [],
-    timeZone: zone,
-    ...fields,
-  })
 }
 
 function keyOf(entry: Entry) {

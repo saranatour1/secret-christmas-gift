@@ -1,8 +1,8 @@
-// Tests for the backend's daily limits and dealing, which are plain functions.
+// Tests for the backend's plain functions: when days start, and dealing.
 // They live here, not in convex/, so Convex doesn't try to deploy them.
 import { describe, expect, it } from 'vite-plus/test'
 
-import { dayIn, isTimeZone, usageOn } from '../../convex/daily'
+import { DAY, windowStart } from '../../convex/daily'
 import { deal } from '../../convex/deck'
 
 /** A repeatable stand-in for Math.random. */
@@ -10,35 +10,21 @@ function seeded(seed: number) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647
 }
 
-describe('dayIn', () => {
-  const lateEvening = Date.UTC(2026, 11, 1, 23, 30)
+describe('windowStart', () => {
+  const now = Date.UTC(2026, 11, 1, 23, 30)
 
-  it('is the date in the visitor’s own time zone', () => {
-    expect(dayIn('UTC', lateEvening)).toBe('2026-12-01')
-    expect(dayIn('Asia/Tokyo', lateEvening)).toBe('2026-12-02')
-    expect(dayIn('America/Los_Angeles', lateEvening)).toBe('2026-12-01')
+  it('starts days at the visitor’s local midnight', () => {
+    const tokyoMidnight = Date.UTC(2026, 11, 1, 15) // 00:00 on Dec 2 in Tokyo
+    expect(windowStart(tokyoMidnight, now)).toBe(tokyoMidnight)
+    const laMidnight = Date.UTC(2026, 11, 1, 8) // 00:00 on Dec 1 in Los Angeles
+    expect(windowStart(laMidnight, now)).toBe(laMidnight)
   })
 
-  it('falls back to UTC for an unknown time zone', () => {
-    expect(isTimeZone('Not/AZone')).toBe(false)
-    expect(dayIn('Not/AZone', lateEvening)).toBe('2026-12-01')
-  })
-})
-
-describe('usageOn', () => {
-  it('keeps today’s counts', () => {
-    const saved = { day: '2026-12-01', opened: 2, sent: 1 }
-    expect(usageOn(saved, '2026-12-01')).toEqual(saved)
-  })
-
-  it('starts a new day at zero', () => {
-    const saved = { day: '2026-11-30', opened: 3, sent: 3 }
-    expect(usageOn(saved, '2026-12-01')).toEqual({
-      day: '2026-12-01',
-      opened: 0,
-      sent: 0,
-    })
-    expect(usageOn(null, '2026-12-01').opened).toBe(0)
+  it('falls back to midnight UTC for a value that can’t be today’s midnight', () => {
+    const utcMidnight = Date.UTC(2026, 11, 1)
+    expect(windowStart(now + 1000, now)).toBe(utcMidnight)
+    expect(windowStart(now - 2 * DAY, now)).toBe(utcMidnight)
+    expect(windowStart(Number.NaN, now)).toBe(utcMidnight)
   })
 })
 
