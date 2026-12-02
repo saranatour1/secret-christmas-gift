@@ -31,7 +31,7 @@ document.head.append(
 )
 
 // What the page needs: reduced motion, so the gift opens without animating,
-// a canvas that draws nothing, and pictures that load at once.
+// a canvas that draws nothing, and pictures and fonts that load at once.
 window.matchMedia = (query: string) =>
   ({
     matches: query.includes('prefers-reduced-motion'),
@@ -50,5 +50,11 @@ const canvas: unknown = new Proxy(() => canvas, {
 HTMLCanvasElement.prototype.getContext = (() =>
   canvas) as unknown as HTMLCanvasElement['getContext']
 HTMLImageElement.prototype.decode = () => Promise.resolve()
+Object.defineProperty(document, 'fonts', {
+  value: Object.assign(new EventTarget(), {
+    load: () => Promise.resolve([]),
+    ready: Promise.resolve(),
+  }),
+})
 
 afterEach(cleanup)

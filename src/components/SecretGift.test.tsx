@@ -3,8 +3,9 @@
 // takes them. The gift functions are replaced by ones each test controls.
 import '../test/dom'
 
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { settle } from '@ui-sdk/core/testing'
 import { createAgent } from '@ui-sdk/react/agent'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -73,6 +74,84 @@ describe('an agent', () => {
     })
     expect(result.ok, result.error?.message).toBe(true)
     expect(screen.getByRole('textbox', { name: 'Your note' })).toBeTruthy()
+  })
+})
+
+describe('an opened gift', () => {
+  /** Opens a gift holding note n1, voted on by nobody yet. */
+  async function openNote(user: ReturnType<typeof userEvent.setup>) {
+    gifts.openGift.mockResolvedValue({
+      kind: 'note',
+      note: {
+        id: 'n1',
+        text: 'Rest counts as progress too.',
+        views: 3,
+        score: 2,
+        myVote: 0,
+      },
+      giftsLeft: 2,
+    })
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Open your gift' }),
+    )
+    await screen.findByRole('heading', { name: /A note for you/ })
+    await act(() => settle())
+  }
+
+  it('votes, and takes the vote back', async () => {
+    gifts.vote
+      .mockResolvedValueOnce({ score: 3, myVote: 1 })
+      .mockResolvedValueOnce({ score: 2, myVote: 0 })
+    const user = userEvent.setup()
+    await openNote(user)
+    const group = screen.getByRole('group', { name: 'Rate this note' })
+    const up = within(group).getByRole('button', { name: 'Upvote' })
+
+    await user.click(up)
+    expect(gifts.vote).toHaveBeenLastCalledWith('n1', 1)
+    await vi.waitFor(() => expect(group.textContent).toContain('+3'))
+    await user.click(up)
+    expect(gifts.vote).toHaveBeenLastCalledWith('n1', 0)
+    await vi.waitFor(() => expect(group.textContent).toContain('+2'))
+  })
+
+  it('reports the note with a reason from the menu', async () => {
+    gifts.report.mockResolvedValue({ ok: true })
+    const user = userEvent.setup()
+    await openNote(user)
+    await user.click(screen.getByRole('button', { name: 'Report this note' }))
+    await act(() => settle())
+    await user.click(screen.getByRole('menuitem', { name: 'Mean or hurtful' }))
+    expect(gifts.report).toHaveBeenCalledWith('n1', 'mean')
+    expect(await screen.findByText(/^Thanks for telling us\./)).toBeTruthy()
+  })
+
+  it('is all there for an agent, which can vote', async () => {
+    gifts.vote.mockResolvedValue({ score: 3, myVote: 1 })
+    const user = userEvent.setup()
+    await openNote(user)
+    const components = onPage()
+    for (const entry of components) {
+      expect(
+        entry.label,
+        `${entry.component} ${entry.ref} has no name`,
+      ).toBeTruthy()
+    }
+    expect(components.map((entry) => entry.label)).toEqual([
+      'Show note',
+      'Rate this note',
+      'Upvote',
+      'Downvote',
+      'Report this note',
+      'Write a note',
+      'Open another',
+    ])
+    const result = await agent.act({
+      steps: [{ ref: 'Upvote', action: 'setPressed', args: [true] }],
+    })
+    expect(result.ok, result.error?.message).toBe(true)
+    expect(gifts.vote).toHaveBeenCalledWith('n1', 1)
   })
 })
 
