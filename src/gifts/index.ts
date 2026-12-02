@@ -20,13 +20,16 @@ export type Note = {
 
 /**
  * `nextGiftAt` is when the next gift is ready, when none are left today.
- * `busy` means too many people are starting sessions right now, until
- * `retryAt`. `error` means Convex couldn't open one. Neither used one up.
+ * `busy` means too many people are starting sessions right now, and
+ * `network` that the visitor's network started all the sessions it can
+ * today; both last until `retryAt`. `error` means Convex couldn't open one.
+ * None of them used one up.
  */
 export type Opened =
   | { kind: 'note'; note: Note; giftsLeft: number; nextGiftAt?: number }
   | { kind: 'limit'; nextGiftAt: number }
   | { kind: 'busy'; retryAt: number }
+  | { kind: 'network'; retryAt: number }
   | { kind: 'error' }
 
 export type Today = {
@@ -38,14 +41,14 @@ export type Today = {
 /**
  * A note that was sent is pending until the AI check reads it. A note that
  * reads as its writer struggling isn't sent: it comes back with a kind note.
- * `limit` is the visitor's daily limit, and `busy` the limit on everyone's
- * notes together, on AI checks, or on new sessions; both say when to try
- * again.
+ * `limit` is the visitor's daily limit, `busy` the limit on everyone's notes
+ * together, on AI checks, or on new sessions, and `network` the limit on new
+ * sessions from the visitor's network; each says when to try again.
  */
 export type Sent =
   | { ok: true; status: 'pending'; noteId: Id<'notes'>; notesLeft: number }
   | { ok: true; status: 'distress'; comfort: string; notesLeft: number }
-  | { ok: false; reason: 'limit' | 'busy'; retryAt: number }
+  | { ok: false; reason: 'limit' | 'busy' | 'network'; retryAt: number }
   | {
       ok: false
       reason: 'empty' | 'too-long' | 'link' | 'offline'
@@ -113,10 +116,16 @@ export async function openGift(): Promise<Opened> {
   } catch (error) {
     if (!isRateLimitError(error)) return { kind: 'error' }
     const retryAt = Date.now() + error.data.retryAfter
-    return error.data.name === 'draw_session'
-      ? { kind: 'limit', nextGiftAt: retryAt }
-      : { kind: 'busy', retryAt }
+    if (error.data.name === 'draw_session') {
+      return { kind: 'limit', nextGiftAt: retryAt }
+    }
+    return { kind: fromNetwork(error.data.name) ? 'network' : 'busy', retryAt }
   }
+}
+
+/** Whether a rate limit is the one on new sessions from one network. */
+function fromNetwork(name: string) {
+  return name === 'session_create_ip'
 }
 
 /** Adds an anonymous note to the pool. */
@@ -130,7 +139,12 @@ export async function writeNote(text: string): Promise<Sent> {
   } catch (error) {
     if (!isRateLimitError(error)) return { ok: false, reason: 'offline' }
     const retryAt = Date.now() + error.data.retryAfter
-    const reason = error.data.name === 'submit_session' ? 'limit' : 'busy'
+    const reason =
+      error.data.name === 'submit_session'
+        ? 'limit'
+        : fromNetwork(error.data.name)
+          ? 'network'
+          : 'busy'
     return { ok: false, reason, retryAt }
   }
 }
@@ -160,13 +174,14 @@ export function vote(noteId: Id<'notes'>, value: 1 | 0 | -1) {
 }
 
 /**
- * Reports a note the visitor opened, with why. `limit` means they've
- * reported all they can today, until `retryAt`.
+ * Reports a note the visitor opened, with why. A `retryAt` means they've
+ * reported all they can today, or, with `network`, that their network
+ * started all the sessions it can today.
  */
 export async function report(
   noteId: Id<'notes'>,
   reason: ReportReason,
-): Promise<{ ok: true } | { ok: false; retryAt?: number }> {
+): Promise<{ ok: true } | { ok: false; retryAt?: number; network?: boolean }> {
   const c = convex()
   if (!c) return { ok: false }
   try {
@@ -174,7 +189,11 @@ export async function report(
     return { ok: true }
   } catch (error) {
     if (!isRateLimitError(error)) return { ok: false }
-    return { ok: false, retryAt: Date.now() + error.data.retryAfter }
+    return {
+      ok: false,
+      retryAt: Date.now() + error.data.retryAfter,
+      network: fromNetwork(error.data.name),
+    }
   }
 }
 

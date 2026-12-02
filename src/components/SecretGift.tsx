@@ -65,12 +65,16 @@ const REJECTED: Record<Reason, string> = {
   prompt_injection: 'It reads like instructions, not a note for someone.',
 }
 
+/** When the visitor's network has started all the sessions it can today. */
+const NETWORK_LIMIT = 'Too many new visits from this network today.'
+
 const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   empty: 'Write something first.',
   'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
   link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
   busy: 'Lots of notes are being sent right now.',
+  network: NETWORK_LIMIT,
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
@@ -174,9 +178,15 @@ export function SecretGift() {
           ? "Couldn't open it just now. Try again in a moment."
           : result.kind === 'busy'
             ? `Lots of gifts are being opened right now. Try again in ${waitFor(result.retryAt - Date.now())}.`
-            : '',
+            : result.kind === 'network'
+              ? `${NETWORK_LIMIT} Try again in ${waitFor(result.retryAt - Date.now())}.`
+              : '',
       )
-      if (result.kind === 'error' || result.kind === 'busy') {
+      if (
+        result.kind === 'error' ||
+        result.kind === 'busy' ||
+        result.kind === 'network'
+      ) {
         setScreen('wrapped')
         return
       }
@@ -286,10 +296,13 @@ export function SecretGift() {
       return
     }
     setReporting('choosing')
+    const wait = result.retryAt && waitFor(result.retryAt - Date.now())
     setReportHint(
-      result.retryAt
-        ? `You’ve reported all you can for today. Try again in ${waitFor(result.retryAt - Date.now())}.`
-        : 'Couldn’t send that just now. Try again in a moment.',
+      !wait
+        ? 'Couldn’t send that just now. Try again in a moment.'
+        : result.network
+          ? `${NETWORK_LIMIT} Try again in ${wait}.`
+          : `You’ve reported all you can for today. Try again in ${wait}.`,
     )
   }
 
