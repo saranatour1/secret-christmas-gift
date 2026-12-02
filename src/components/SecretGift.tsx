@@ -1,55 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
-
-import {
-  GIFTS_PER_DAY,
-  NOTES_PER_DAY,
-  NOTE_MAX_LENGTH,
-} from '../../convex/daily'
-import {
-  checkNote,
-  openGift,
-  report,
-  today as loadToday,
-  vote,
-  writeNote,
-} from '../gifts'
-import type { Note, Opened, Sent, Today } from '../gifts'
-import type { ReportReason } from '../../convex/moderation'
-import type { Reason } from '../../convex/verdict'
-import { pickBackground } from '../gifts/backgrounds'
-import type { Background } from '../gifts/backgrounds'
-import { pickScene, timeOfDay } from '../gifts/scenes'
-import type { Scene, TimeOfDay } from '../gifts/scenes'
-import { FrostyWindow } from './FrostyWindow'
+import type { TimeOfDay } from '../gifts/scenes'
 import { Garland } from './Garland'
-import { GiftTag } from './GiftTag'
 import { PaintedBackground } from './PaintedBackground'
-import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
-import { Button } from './ui/Button'
-import { IconToggle } from './ui/IconToggle'
-import { NoteField } from './ui/NoteField'
-import { ReportMenu } from './ui/ReportMenu'
-import { VoteToggle } from './ui/VoteToggle'
-import type { Vote } from './ui/VoteToggle'
-import { EyeIcon, EyeOffIcon } from './ui/icons'
-
-type Screen =
-  | 'wrapped'
-  | 'opening'
-  | 'revealed'
-  | 'write'
-  | 'checking'
-  | 'sent'
-  | 'rejected'
-  | 'distress'
-  | 'limit'
-
-/** How often, and how many times, to ask whether a sent note was checked. */
-const CHECK_EVERY = 1500
-const CHECK_TRIES = 40
+import { LimitScreen } from './screens/LimitScreen'
+import {
+  CheckingScreen,
+  RejectedScreen,
+  SentScreen,
+} from './screens/NoteResultScreens'
+import { RevealedScreen } from './screens/RevealedScreen'
+import { WrappedScreen } from './screens/WrappedScreen'
+import { WriteScreen } from './screens/WriteScreen'
+import { leftToday } from './screens/words'
+import { useGiftFlow } from './useGiftFlow'
 
 /**
  * Light on the table for each time of day: soft window light in the morning,
@@ -61,250 +25,15 @@ const LIGHTS: Record<TimeOfDay, string> = {
   night: light('rgb(255 170 90 / 0.22)', 'rgb(10 4 1 / 0.6)'),
 }
 
-/** Why a note can't go out, as told to its writer. */
-const REJECTED: Record<Reason, string> = {
-  spam: 'It reads like spam.',
-  ad: 'Notes can’t advertise anything.',
-  gibberish: 'We couldn’t read it as a note.',
-  mean: 'It didn’t read as kind.',
-  personal_details:
-    'Notes can’t include names, contact details, or anything that points to a real person.',
-  prompt_injection: 'It reads like instructions, not a note for someone.',
-}
-
-const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
-  empty: 'Write something first.',
-  'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
-  link: 'Notes can’t include links or web addresses.',
-  limit: "You've sent all your notes for today.",
-  busy: 'Lots of notes are being sent right now.',
-  offline: "Couldn't send it just now. Try again in a moment.",
-}
-
-const count = new Intl.NumberFormat()
-const hours = new Intl.NumberFormat(undefined, {
-  style: 'unit',
-  unit: 'hour',
-  unitDisplay: 'narrow',
-})
-const minutes = new Intl.NumberFormat(undefined, {
-  style: 'unit',
-  unit: 'minute',
-  unitDisplay: 'narrow',
-})
-
+/**
+ * The page: the painting and light behind it, the garland, the scene print,
+ * and the screen the visitor is on. What each screen shows is in screens/;
+ * how the visitor moves between them is in useGiftFlow and gifts/flow.ts.
+ */
 export function SecretGift() {
-  const [screen, setScreen] = useState<Screen>('wrapped')
-  const [back, setBack] = useState<Screen>('wrapped')
-  const [counts, setCounts] = useState<Today>({
-    giftsLeft: GIFTS_PER_DAY,
-    notesLeft: NOTES_PER_DAY,
-  })
-  const [time, setTime] = useState<TimeOfDay>()
-  const [scene, setScene] = useState<Scene>()
-  const [background, setBackground] = useState<Background>()
-  const [note, setNote] = useState<Note>()
-  const [clear, setClear] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [hint, setHint] = useState('')
-  const [noteError, setNoteError] = useState('')
-  const [openHint, setOpenHint] = useState('')
-  const [sentNote, setSentNote] = useState('')
-  const [reviewed, setReviewed] = useState(true)
-  const [reasons, setReasons] = useState<Array<Reason>>([])
-  const [comfort, setComfort] = useState('')
-  const [now, setNow] = useState(() => Date.now())
-  const opening = useRef<Promise<Opened> | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const firstScreen = useRef(true)
-
-  // The scene follows the visitor's own clock, so it's picked in the browser.
-  // The background is random, so it's picked there too, after hydration.
-  useEffect(() => {
-    const t = timeOfDay(new Date().getHours())
-    setTime(t)
-    setScene(pickScene(t))
-    setBackground(pickBackground())
-    let live = true
-    void loadToday().then((c) => {
-      if (live) setCounts(c)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
-
-  // Each new screen's heading takes focus, for keyboard and screen reader users.
-  useEffect(() => {
-    if (firstScreen.current) {
-      firstScreen.current = false
-      return
-    }
-    if (screen !== 'opening' && screen !== 'checking') heading.current?.focus()
-  }, [screen])
-
-  // Keeps the countdown on the limit screen current.
-  useEffect(() => {
-    if (screen !== 'limit') return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [screen])
-
-  function open() {
-    if (screen !== 'wrapped') return
-    if (counts.giftsLeft === 0) {
-      setScreen('limit')
-      return
-    }
-    opening.current = openGift()
-    setScreen('opening')
-  }
-
-  function opened() {
-    void opening.current?.then((result) => {
-      setOpenHint(
-        result.kind === 'error'
-          ? "Couldn't open it just now. Try again in a moment."
-          : result.kind === 'busy'
-            ? `Lots of gifts are being opened right now. Try again in ${waitFor(result.retryAt - Date.now())}.`
-            : '',
-      )
-      if (result.kind === 'error' || result.kind === 'busy') {
-        setScreen('wrapped')
-        return
-      }
-      if (result.kind === 'limit') {
-        setCounts((c) => ({
-          ...c,
-          giftsLeft: 0,
-          nextGiftAt: result.nextGiftAt,
-        }))
-        setScreen('limit')
-        return
-      }
-      setNote(result.note)
-      setCounts((c) => ({
-        ...c,
-        giftsLeft: result.giftsLeft,
-        nextGiftAt: result.nextGiftAt,
-      }))
-      setClear(reducedMotion())
-      setScreen('revealed')
-    })
-  }
-
-  function openAnother() {
-    if (counts.giftsLeft === 0) {
-      setScreen('limit')
-      return
-    }
-    if (time) setScene((s) => pickScene(time, s?.key))
-    setBackground((b) => pickBackground(b?.key))
-    setScreen('wrapped')
-  }
-
-  function startWriting() {
-    if (
-      !['write', 'checking', 'sent', 'rejected', 'distress'].includes(screen)
-    ) {
-      setBack(screen)
-    }
-    setHint('')
-    setNoteError('')
-    setScreen('write')
-  }
-
-  /**
-   * Sends the draft. The Send button stays pending until Convex answers, not
-   * through the AI check, which the checking screen waits for instead.
-   */
-  async function send() {
-    const result = await writeNote(draft)
-    if (result.ok) {
-      setCounts((c) => ({ ...c, notesLeft: result.notesLeft }))
-      setSentNote(draft)
-      setDraft('')
-      if (result.status === 'distress') {
-        setComfort(result.comfort)
-        setScreen('distress')
-        return
-      }
-      setScreen('checking')
-      void waitForCheck(result.noteId)
-      return
-    }
-    if (result.reason === 'limit') setCounts((c) => ({ ...c, notesLeft: 0 }))
-    // What's wrong with the note itself shows on the field; the rest below it.
-    if (!('retryAt' in result) && result.reason !== 'offline') {
-      setNoteError(HINTS[result.reason])
-      return
-    }
-    setHint(
-      'retryAt' in result
-        ? `${HINTS[result.reason]} Try again in ${waitFor(result.retryAt - Date.now())}.`
-        : HINTS[result.reason],
-    )
-  }
-
-  /**
-   * Waits for the AI check on the visitor's note. A check that takes too long
-   * is left to finish on its own: the note joins the pool once it passes.
-   */
-  async function waitForCheck(noteId: Parameters<typeof checkNote>[0]) {
-    for (let i = 0; i < CHECK_TRIES; i++) {
-      await new Promise((done) => setTimeout(done, CHECK_EVERY))
-      const checked = await checkNote(noteId)
-      if (checked.status === 'pending') continue
-      if (checked.status === 'distress') {
-        setComfort(checked.comfort)
-        setScreen('distress')
-        return
-      }
-      if (checked.status === 'rejected') {
-        setReasons(checked.reasons)
-        setScreen('rejected')
-        return
-      }
-      setReviewed(checked.status === 'approved')
-      setScreen('sent')
-      return
-    }
-    setReviewed(false)
-    setScreen('sent')
-  }
-
-  /**
-   * Reports the note, for ReportMenu: null once it's in, or what to tell the
-   * reader if it isn't.
-   */
-  async function sendReport(reason: ReportReason) {
-    const id = note?.id
-    if (!id) return 'Couldn’t send that just now. Try again in a moment.'
-    const result = await report(id, reason)
-    if (result.ok) return null
-    return result.retryAt
-      ? `You’ve reported all you can for today. Try again in ${waitFor(result.retryAt - Date.now())}.`
-      : 'Couldn’t send that just now. Try again in a moment.'
-  }
-
-  async function castVote(next: Vote) {
-    const id = note?.id
-    if (!note || !id) return
-    const before = note
-    setNote({ ...note, myVote: next, score: note.score - note.myVote + next })
-    try {
-      const saved = await vote(id, next)
-      setNote((n) => (n && n.id === id ? { ...n, ...saved } : n))
-    } catch {
-      setNote((n) => (n && n.id === id ? before : n))
-    }
-  }
-
-  const writing = ['write', 'checking', 'sent', 'rejected'].includes(screen)
-  const tag = writing
-    ? `${counts.notesLeft} ${counts.notesLeft === 1 ? 'note' : 'notes'} left today`
-    : `${counts.giftsLeft} left today`
+  const flow = useGiftFlow()
+  const { state, time, scene, background } = flow
+  const { screen, note } = state
 
   return (
     <main className="table-top relative flex min-h-screen flex-col overflow-hidden text-ink">
@@ -317,305 +46,32 @@ export function SecretGift() {
       <Garland />
       <div className="relative mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-[18px] px-5 pt-16 pb-7 lg:max-w-[540px]">
         {screen !== 'revealed' && screen !== 'distress' && (
-          <ScenePrint scene={scene} tag={tag} />
+          <ScenePrint scene={scene} tag={leftToday(state)} />
         )}
-
         {(screen === 'wrapped' || screen === 'opening') && (
-          <>
-            <Present
-              opening={screen === 'opening'}
-              onOpen={open}
-              onOpened={opened}
-            />
-            <section className="card flex items-center justify-between gap-3.5 py-[18px] pr-[18px] pl-5">
-              <div className="min-w-0">
-                <h1
-                  ref={heading}
-                  tabIndex={-1}
-                  className="text-[19px] leading-[26px] font-extrabold outline-none"
-                >
-                  Someone left you a gift.
-                </h1>
-                <p
-                  aria-live="polite"
-                  className="mt-1 text-[15px] leading-[22px] text-muted"
-                >
-                  {openHint || 'Tap the box to open it.'}
-                </p>
-              </div>
-              <Button onClick={startWriting}>Write a note</Button>
-            </section>
-          </>
+          <WrappedScreen flow={flow} />
         )}
-
         {screen === 'revealed' && note && scene && (
-          <div className="relative mt-3">
-            <GiftTag
-              live
-              className="absolute -top-4 -right-2 z-10 rotate-[6deg]"
-            >
-              {tag}
-            </GiftTag>
-            <section className="card rise p-[18px]">
-              <div className="grid grid-cols-[minmax(0,1fr)_40px] items-center gap-y-3.5">
-                <h2
-                  ref={heading}
-                  tabIndex={-1}
-                  className="text-lg leading-[26px] font-extrabold outline-none"
-                >
-                  A note for you{' '}
-                  <span className="text-sm font-semibold text-muted">
-                    · {scene.label}
-                  </span>
-                </h2>
-                <IconToggle
-                  label="Show note"
-                  icon={clear ? <EyeOffIcon /> : <EyeIcon />}
-                  pressed={clear}
-                  onPressedChange={setClear}
-                />
-                <FrostyWindow
-                  text={note.text}
-                  sceneUrl={scene.url}
-                  clear={clear}
-                />
-              </div>
-              <p className="sr-only">{note.text}</p>
-              <p className="mt-2.5 text-sm leading-5 text-muted">
-                Wipe the frosty window to read it, or press the eye.
-              </p>
-              {note.id && (
-                <div className="mt-3.5 flex items-center justify-between gap-3">
-                  <VoteToggle
-                    vote={note.myVote as Vote}
-                    score={note.score}
-                    onVote={(next) => void castVote(next)}
-                  />
-                  {note.views !== undefined && (
-                    <GiftTag hole="var(--color-cream)">
-                      viewed {count.format(note.views)}×
-                    </GiftTag>
-                  )}
-                </div>
-              )}
-              <p
-                aria-live="polite"
-                className="mt-2 text-sm leading-5 text-muted empty:mt-0"
-              >
-                {note.myVote === -1
-                  ? 'Got it. You won’t get this note again.'
-                  : ''}
-              </p>
-              {note.id && <ReportMenu key={note.id} onReport={sendReport} />}
-              <div className="mt-4 flex gap-2.5">
-                <Button grow onClick={startWriting}>
-                  Write a note
-                </Button>
-                <Button variant="primary" grow onClick={openAnother}>
-                  Open another
-                </Button>
-              </div>
-            </section>
-          </div>
+          <RevealedScreen flow={flow} note={note} scene={scene} />
         )}
-
-        {screen === 'write' && counts.notesLeft > 0 && (
-          <section className="card rise p-[18px]">
-            <h2
-              ref={heading}
-              tabIndex={-1}
-              className="text-[19px] leading-[26px] font-extrabold outline-none"
-            >
-              Write a note
-            </h2>
-            <p className="mt-1 text-[15px] leading-[22px] text-muted">
-              It goes to someone at random. No names, ever.
-            </p>
-            <NoteField
-              value={draft}
-              max={NOTE_MAX_LENGTH}
-              error={noteError}
-              onValueChange={(next) => {
-                setDraft(next)
-                setHint('')
-                setNoteError('')
-              }}
-            />
-            <p
-              aria-live="polite"
-              className="mt-2 text-[13px] leading-[18px] text-muted empty:mt-0"
-            >
-              {hint}
-            </p>
-            <div className="mt-4 flex gap-2.5">
-              <Button grow onClick={() => setScreen(back)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                grow
-                onClick={send}
-                pendingAnnouncement="Sending your note"
-              >
-                <span data-show="idle">Send</span>
-                <span data-show="pending">Sending…</span>
-              </Button>
-            </div>
-          </section>
-        )}
-
-        {screen === 'write' && counts.notesLeft === 0 && (
-          <Message
-            heading={heading}
-            title="No notes left today"
-            body="You can write more after midnight."
-          >
-            <Button grow onClick={() => setScreen(back)}>
-              Back
-            </Button>
-          </Message>
-        )}
-
-        {screen === 'checking' && (
-          <section className="card rise p-[18px]" aria-busy="true">
-            <h2
-              ref={heading}
-              tabIndex={-1}
-              className="text-[19px] leading-[26px] font-extrabold outline-none"
-            >
-              Reading your note…
-            </h2>
-            <p
-              aria-live="polite"
-              className="mt-1 text-[15px] leading-[22px] text-muted"
-            >
-              Every note is read before it goes to someone. This takes a few
-              seconds.
-            </p>
-          </section>
-        )}
-
+        {screen === 'write' && <WriteScreen flow={flow} />}
+        {screen === 'checking' && <CheckingScreen flow={flow} />}
         {screen === 'distress' && (
           <Support
-            heading={heading}
-            comfort={comfort}
-            writtenIn={sentNote}
-            onBack={() => setScreen(back)}
+            heading={flow.heading}
+            comfort={state.comfort}
+            writtenIn={state.sentNote}
+            onBack={flow.goBack}
           />
         )}
-
-        {screen === 'rejected' && (
-          <Message
-            heading={heading}
-            title="This one can’t go out."
-            body={
-              <>
-                {reasons.map((r) => REJECTED[r]).join(' ')} Notes here are for
-                cheering up a stranger.
-              </>
-            }
-          >
-            {counts.notesLeft > 0 && (
-              <Button grow onClick={startWriting}>
-                Write another
-              </Button>
-            )}
-            <Button variant="primary" grow onClick={() => setScreen(back)}>
-              Back
-            </Button>
-          </Message>
-        )}
-
-        {screen === 'sent' && (
-          <Message
-            heading={heading}
-            title="Sent."
-            body={
-              reviewed
-                ? 'Someone will open it soon.'
-                : 'A person will read it first, then it goes to someone.'
-            }
-          >
-            {counts.notesLeft > 0 && (
-              <Button grow onClick={startWriting}>
-                Write another
-              </Button>
-            )}
-            <Button variant="primary" grow onClick={() => setScreen(back)}>
-              Back
-            </Button>
-          </Message>
-        )}
-
-        {screen === 'limit' && (
-          <Message
-            heading={heading}
-            title="That's all for today."
-            body={
-              <>
-                You've opened all {GIFTS_PER_DAY}. Your next gift is ready{' '}
-                {counts.nextGiftAt === undefined ? (
-                  'after midnight'
-                ) : (
-                  <>
-                    in{' '}
-                    <strong className="text-ink">
-                      {waitFor(counts.nextGiftAt - now)}
-                    </strong>
-                  </>
-                )}
-                .
-              </>
-            }
-          >
-            <Button variant="primary" grow onClick={startWriting}>
-              Write a note
-            </Button>
-          </Message>
-        )}
+        {screen === 'rejected' && <RejectedScreen flow={flow} />}
+        {screen === 'sent' && <SentScreen flow={flow} />}
+        {screen === 'limit' && <LimitScreen flow={flow} />}
       </div>
     </main>
   )
 }
 
-function Message({
-  heading,
-  title,
-  body,
-  children,
-}: {
-  heading: RefObject<HTMLHeadingElement | null>
-  title: string
-  body: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section className="card rise p-[18px]">
-      <h2
-        ref={heading}
-        tabIndex={-1}
-        className="text-[19px] leading-[26px] font-extrabold outline-none"
-      >
-        {title}
-      </h2>
-      <p className="mt-1 text-[15px] leading-[22px] text-muted">{body}</p>
-      <div className="mt-4 flex gap-2.5">{children}</div>
-    </section>
-  )
-}
-
 function light(glow: string, edges: string) {
   return `radial-gradient(90% 55% at 50% 0%, ${glow} 0%, transparent 70%), radial-gradient(140% 100% at 50% 45%, transparent 50%, ${edges} 100%)`
-}
-
-/** A wait in milliseconds, in hours and minutes, like "6h 42m". */
-function waitFor(ms: number) {
-  const left = Math.max(1, Math.ceil(ms / 60_000))
-  const h = Math.floor(left / 60)
-  const m = left % 60
-  return h > 0 ? `${hours.format(h)} ${minutes.format(m)}` : minutes.format(m)
-}
-
-function reducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
