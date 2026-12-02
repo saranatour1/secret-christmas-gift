@@ -154,6 +154,27 @@ body {
   color: #fff;
 }
 
+/* The note being written: see ui/NoteField.tsx. */
+.note-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  resize: none;
+  background: var(--color-paper);
+  box-shadow: inset 0 0 0 1.5px var(--color-field-line);
+  color: var(--color-ink);
+  font:
+    500 18px/27px var(--font-hand),
+    sans-serif;
+}
+
+.note-input[data-invalid] {
+  box-shadow: inset 0 0 0 2px var(--color-cranberry);
+}
+
 /* A quiet text button, like "Report this note". */
 .link-button {
   margin: 0;
