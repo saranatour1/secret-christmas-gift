@@ -283,24 +283,6 @@ describe('the AI check', () => {
     )
   })
 
-  it('keeps a note out of the random order until it is approved', async () => {
-    const t = setup()
-    gateway({
-      chat: '{"status":"approved","reasons":[]}',
-      decisions: { genuine: 0.9, kind: 0.9 },
-    })
-    const noteId = await write(t, 'You are doing great.')
-    const randOf = () => t.run(async (ctx) => (await ctx.db.get(noteId))?.rand)
-    expect(await randOf()).toBe(-1)
-    await finish(t, noteId, {
-      kind: 'success',
-      returnValue: { status: 'approved', reasons: [] },
-    })
-    const rand = await randOf()
-    expect(rand).toBeGreaterThanOrEqual(0)
-    expect(rand).toBeLessThan(1)
-  })
-
   it('queues notes from before checks', async () => {
     const t = setup()
     const noteId = await t.run((ctx) =>

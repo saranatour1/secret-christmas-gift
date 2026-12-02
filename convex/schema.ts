@@ -54,10 +54,14 @@ export default defineSchema({
     /**
      * A random number from 0 to 1 that orders notes randomly, so a gift can
      * be picked from a small random sample instead of reading every note.
-     * Notes from before it get one the next time a gift is opened. A written
-     * note has -1, outside the order, until the AI check approves it.
+     * Notes from before it get one the next time a gift is opened.
      */
     rand: v.optional(v.number()),
+    /**
+     * When a person last decided on the note, approving or rejecting it in
+     * the Convex dashboard (see review.ts). Unset while only the AI has.
+     */
+    reviewedAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     .index('by_rand', ['rand'])

@@ -44,8 +44,8 @@ const pool = new Workpool(components.noteCheckPool, {
 })
 
 /**
- * Saves a new note as pending and queues its check. Until it's approved it
- * sits outside the random order gifts are sampled from (see gifts.ts).
+ * Saves a new note as pending and queues its check. It's only given out once
+ * it's approved, by the check or by a person (see review.ts).
  */
 export async function submitNote(
   ctx: MutationCtx,
@@ -56,7 +56,7 @@ export async function submitNote(
     views: 0,
     score: 0,
     status: 'pending',
-    rand: -1,
+    rand: Math.random(),
   })
   await queueCheck(ctx, noteId)
   return noteId
@@ -150,10 +150,9 @@ export const pendingText = internalQuery({
 })
 
 /**
- * Saves a check's verdict. An approved note joins the random order gifts
- * are sampled from. A check that failed after its retries, or was canceled,
- * leaves the note for a person to review. A note from a writer in distress is
- * never given out, and its words aren't kept.
+ * Saves a check's verdict. A check that failed after its retries, or was
+ * canceled, leaves the note for a person to review (see review.ts). A note
+ * from a writer in distress is never given out, and its words aren't kept.
  */
 export const checked = internalMutation({
   args: vOnCompleteValidator(v.object({ noteId: v.id('notes') })),
@@ -169,11 +168,7 @@ export const checked = internalMutation({
       note._id,
       verdict.status === 'distress'
         ? { status: 'distress', reasons: [], text: '' }
-        : {
-            status: verdict.status,
-            reasons: verdict.reasons,
-            rand: verdict.status === 'approved' ? Math.random() : -1,
-          },
+        : { status: verdict.status, reasons: verdict.reasons },
     )
     return null
   },
@@ -194,7 +189,7 @@ export const checkOlderNotes = internalMutation({
       .take(200)
     const written = older.filter((n) => n.visitorId !== undefined)
     for (const note of written) {
-      await ctx.db.patch(note._id, { status: 'pending', rand: -1 })
+      await ctx.db.patch(note._id, { status: 'pending' })
       await queueCheck(ctx, note._id)
     }
     return written.length
