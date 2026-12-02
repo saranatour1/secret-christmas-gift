@@ -32,24 +32,22 @@ export default defineSchema({
      */
     visitorId: v.optional(v.string()),
   }),
-  // Each visitor's own state: their shuffled deck of notes, today's counts
-  // for the daily limits, and their votes. Visitors are anonymous:
-  // `visitorId` is a random ID kept in their browser.
+  // Each visitor's own state: their shuffled deck of notes and their votes.
+  // Visitors are anonymous: `visitorId` is a random ID kept in their
+  // browser. Their daily limits are kept by the rate limiter component.
   decks: defineTable({
     visitorId: v.string(),
     /** Still to come, in order. */
     upcoming: v.array(deckEntry),
     /** Handed out in this round. */
     seen: v.array(deckEntry),
-    /** The visitor's time zone, kept from their first visit. Days start at its midnight. */
-    timeZone: v.optional(v.string()),
-    /** The day `opened` and `sent` count, as YYYY-MM-DD in `timeZone`. */
-    day: v.optional(v.string()),
-    /** Gifts opened on `day`. */
-    opened: v.optional(v.number()),
-    /** Notes sent on `day`. */
-    sent: v.optional(v.number()),
     /** This visitor's votes: 1 up, -1 down. */
     votes: v.optional(v.record(v.id('notes'), v.number())),
+    // From before the rate limiter, when decks counted each day's gifts and
+    // notes. No longer written; kept so existing decks still validate.
+    timeZone: v.optional(v.string()),
+    day: v.optional(v.string()),
+    opened: v.optional(v.number()),
+    sent: v.optional(v.number()),
   }).index('by_visitor', ['visitorId']),
 })

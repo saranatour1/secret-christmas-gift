@@ -11,6 +11,7 @@
 import type * as daily from "../daily.js";
 import type * as deck from "../deck.js";
 import type * as gifts from "../gifts.js";
+import type * as limits from "../limits.js";
 import type * as messages from "../messages.js";
 
 import type {
@@ -23,6 +24,7 @@ declare const fullApi: ApiFromModules<{
   daily: typeof daily;
   deck: typeof deck;
   gifts: typeof gifts;
+  limits: typeof limits;
   messages: typeof messages;
 }>;
 
@@ -52,4 +54,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

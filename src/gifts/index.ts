@@ -14,11 +14,20 @@ export type Note = {
   myVote: number
 }
 
+/**
+ * `nextGiftAt` is when the next gift is ready, when none are left today.
+ * `error` means Convex couldn't open one, so nothing was used up.
+ */
 export type Opened =
-  | { kind: 'note'; note: Note; giftsLeft: number }
-  | { kind: 'limit' }
+  | { kind: 'note'; note: Note; giftsLeft: number; nextGiftAt?: number }
+  | { kind: 'limit'; nextGiftAt: number }
+  | { kind: 'error' }
 
-export type Today = { giftsLeft: number; notesLeft: number }
+export type Today = {
+  giftsLeft: number
+  notesLeft: number
+  nextGiftAt?: number
+}
 
 export type Sent =
   | { ok: true; notesLeft: number }
@@ -40,11 +49,17 @@ function convex() {
   return client
 }
 
+/** The visitor's ID, and their local midnight today, when their days start. */
 function visitor() {
   return {
     visitorId: visitorId(),
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    localMidnight: new Date().setHours(0, 0, 0, 0),
   }
+}
+
+/** A wait in milliseconds as the time it ends, or undefined for no wait. */
+function readyAt(wait: number) {
+  return wait > 0 ? Date.now() + wait : undefined
 }
 
 /** Gifts and notes left today. Without Convex, there are no limits to show. */
@@ -52,23 +67,38 @@ export async function today(): Promise<Today> {
   const c = convex()
   if (!c) return { giftsLeft: GIFTS_PER_DAY, notesLeft: NOTES_PER_DAY }
   try {
-    return await c.query(api.gifts.today, visitor())
+    const { giftsLeft, notesLeft, nextGiftIn } = await c.query(
+      api.gifts.today,
+      visitor(),
+    )
+    return { giftsLeft, notesLeft, nextGiftAt: readyAt(nextGiftIn) }
   } catch {
     return { giftsLeft: GIFTS_PER_DAY, notesLeft: NOTES_PER_DAY }
   }
 }
 
-/** Opens the visitor's next gift, kept in Convex. */
+/**
+ * Opens the visitor's next gift, kept in Convex. Only a page without Convex
+ * gets a random saying: when Convex fails, the daily limit still applies, so
+ * the page says so instead of handing out sayings.
+ */
 export async function openGift(): Promise<Opened> {
   const c = convex()
   if (!c) return randomSaying()
   try {
     const opened = await c.mutation(api.gifts.openNext, visitor())
-    if (opened.kind === 'limit') return opened
-    const { id, text, views, score, myVote, giftsLeft } = opened
-    return { kind: 'note', note: { id, text, views, score, myVote }, giftsLeft }
+    if (opened.kind === 'limit') {
+      return { kind: 'limit', nextGiftAt: Date.now() + opened.nextGiftIn }
+    }
+    const { id, text, views, score, myVote, giftsLeft, nextGiftIn } = opened
+    return {
+      kind: 'note',
+      note: { id, text, views, score, myVote },
+      giftsLeft,
+      nextGiftAt: readyAt(nextGiftIn),
+    }
   } catch {
-    return randomSaying()
+    return { kind: 'error' }
   }
 }
 
@@ -90,7 +120,7 @@ export function vote(noteId: Id<'notes'>, value: 1 | 0 | -1) {
   return c.mutation(api.gifts.vote, { visitorId: visitorId(), noteId, value })
 }
 
-/** When Convex can't be reached, a random saying, so nobody leaves empty-handed. */
+/** Without Convex, a random saying, so nobody leaves empty-handed. */
 function randomSaying(): Opened {
   const text = messages[Math.floor(Math.random() * messages.length)]
   return {
