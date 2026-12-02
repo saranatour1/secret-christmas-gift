@@ -14,6 +14,9 @@ declare module 'react' {
         crossOrigin?: 'anonymous'
         idle?: ParallaxIdle
         trigger?: ParallaxTrigger
+        'src-depth'?: string
+        strength?: number
+        disabled?: boolean
       }
     }
   }
