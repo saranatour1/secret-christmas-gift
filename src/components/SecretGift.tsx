@@ -71,12 +71,16 @@ const REJECTED: Record<Reason, string> = {
   prompt_injection: 'It reads like instructions, not a note for someone.',
 }
 
+/** When the visitor's network has started all the sessions it can today. */
+const NETWORK_LIMIT = 'Too many new visits from this network today.'
+
 const HINTS: Record<Exclude<Sent, { ok: true }>['reason'], string> = {
   empty: 'Write something first.',
   'too-long': `Keep it to ${NOTE_MAX_LENGTH} characters.`,
   link: 'Notes can’t include links or web addresses.',
   limit: "You've sent all your notes for today.",
   busy: 'Lots of notes are being sent right now.',
+  network: NETWORK_LIMIT,
   offline: "Couldn't send it just now. Try again in a moment.",
 }
 
@@ -166,9 +170,15 @@ export function SecretGift() {
           ? "Couldn't open it just now. Try again in a moment."
           : result.kind === 'busy'
             ? `Lots of gifts are being opened right now. Try again in ${waitFor(result.retryAt - Date.now())}.`
-            : '',
+            : result.kind === 'network'
+              ? `${NETWORK_LIMIT} Try again in ${waitFor(result.retryAt - Date.now())}.`
+              : '',
       )
-      if (result.kind === 'error' || result.kind === 'busy') {
+      if (
+        result.kind === 'error' ||
+        result.kind === 'busy' ||
+        result.kind === 'network'
+      ) {
         setScreen('wrapped')
         return
       }
@@ -275,9 +285,12 @@ export function SecretGift() {
     if (!id) return 'Couldn’t send that just now. Try again in a moment.'
     const result = await report(id, reason)
     if (result.ok) return null
-    return result.retryAt
-      ? `You’ve reported all you can for today. Try again in ${waitFor(result.retryAt - Date.now())}.`
-      : 'Couldn’t send that just now. Try again in a moment.'
+    if (!result.retryAt)
+      return 'Couldn’t send that just now. Try again in a moment.'
+    const wait = waitFor(result.retryAt - Date.now())
+    return result.network
+      ? `${NETWORK_LIMIT} Try again in ${wait}.`
+      : `You’ve reported all you can for today. Try again in ${wait}.`
   }
 
   async function castVote(next: Vote) {

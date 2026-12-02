@@ -127,6 +127,24 @@ describe('an opened gift', () => {
     expect(await screen.findByText(/^Thanks for telling us\./)).toBeTruthy()
   })
 
+  it('says when the visitor’s network has started all the sessions it can', async () => {
+    gifts.report.mockResolvedValue({
+      ok: false,
+      retryAt: Date.now() + 3_600_000,
+      network: true,
+    })
+    const user = userEvent.setup()
+    await openNote(user)
+    await user.click(screen.getByRole('button', { name: 'Report this note' }))
+    await act(() => settle())
+    await user.click(screen.getByRole('menuitem', { name: 'Spam or an ad' }))
+    expect(
+      await screen.findByText(
+        /^Too many new visits from this network today\. Try again in/,
+      ),
+    ).toBeTruthy()
+  })
+
   it('is all there for an agent, which can vote', async () => {
     gifts.vote.mockResolvedValue({ score: 3, myVote: 1 })
     const user = userEvent.setup()
