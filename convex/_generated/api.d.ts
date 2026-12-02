@@ -8,12 +8,15 @@
  * @module
  */
 
+import type * as auth from "../auth.js";
 import type * as daily from "../daily.js";
 import type * as deck from "../deck.js";
 import type * as gifts from "../gifts.js";
 import type * as limits from "../limits.js";
 import type * as messages from "../messages.js";
 import type * as moderation from "../moderation.js";
+import type * as sessions from "../sessions.js";
+import type * as users from "../users.js";
 
 import type {
   ApiFromModules,
@@ -22,12 +25,15 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  auth: typeof auth;
   daily: typeof daily;
   deck: typeof deck;
   gifts: typeof gifts;
   limits: typeof limits;
   messages: typeof messages;
   moderation: typeof moderation;
+  sessions: typeof sessions;
+  users: typeof users;
 }>;
 
 /**
@@ -57,5 +63,6 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
+  auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

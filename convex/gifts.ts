@@ -10,14 +10,15 @@ import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import { dealableFor, hasLink } from './moderation'
 import type { deckEntry } from './schema'
+import { visitorOf } from './users'
 
 type Entry = Infer<typeof deckEntry>
 
 /**
- * Who is asking: their browser's visitor ID, and their local midnight today
- * (in milliseconds since 1970), which is when their days start.
+ * When the visitor's days start: their local midnight today, in milliseconds
+ * since 1970. Who they are comes from their session: see users.ts.
  */
-const visitor = { visitorId: v.string(), localMidnight: v.number() }
+const visitor = { localMidnight: v.number() }
 
 /**
  * Gifts and notes the visitor has left today, and how long until their next
@@ -30,8 +31,8 @@ export const today = query({
     notesLeft: v.number(),
     nextGiftIn: v.number(),
   }),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
     const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
     const notes = await left(ctx, 'writeNote', visitorId, localMidnight)
     return {
@@ -62,8 +63,8 @@ export const openNext = mutation({
     }),
     v.object({ kind: v.literal('limit'), nextGiftIn: v.number() }),
   ),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
     const allowed = await rateLimiter.limit(ctx, 'openGift', {
       key: visitorId,
       config: dailyLimit('openGift', localMidnight),
@@ -136,8 +137,8 @@ export const writeNote = mutation({
       notesLeft: v.number(),
     }),
   ),
-  handler: async (ctx, { visitorId, localMidnight, text }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { localMidnight, text }) => {
+    const visitorId = await visitorOf(ctx)
     const note = text.trim()
     // A note that can't be sent doesn't count toward the limit.
     const problem = !note
@@ -172,13 +173,12 @@ export const writeNote = mutation({
  */
 export const vote = mutation({
   args: {
-    visitorId: v.string(),
     noteId: v.id('notes'),
     value: v.union(v.literal(1), v.literal(0), v.literal(-1)),
   },
   returns: v.object({ score: v.number(), myVote: v.number() }),
-  handler: async (ctx, { visitorId, noteId, value }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { noteId, value }) => {
+    const visitorId = await visitorOf(ctx)
     const deck = await deckOf(ctx, visitorId)
     const opened = deck?.seen.some((e) => 'note' in e && e.note === noteId)
     if (!deck || !opened) {
@@ -212,12 +212,6 @@ export const addImage = internalMutation({
   returns: v.id('images'),
   handler: (ctx, args) => ctx.db.insert('images', args),
 })
-
-function checkVisitor(visitorId: string) {
-  if (visitorId.length === 0 || visitorId.length > 64) {
-    throw new ConvexError('Invalid visitor ID')
-  }
-}
 
 function deckOf(ctx: QueryCtx, visitorId: string) {
   return ctx.db
