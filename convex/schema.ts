@@ -13,6 +13,14 @@ export const deckEntry = v.union(
 )
 
 export default defineSchema({
+  // One per anonymous session (see auth.ts). Notes, decks and daily limits
+  // are keyed on `visitorId`: the user's own ID, or, for a visitor from
+  // before sessions, the random ID their browser used to send.
+  users: defineTable({
+    visitorId: v.string(),
+    /** A keyed hash of the IP address the session was started from. */
+    ipHash: v.optional(v.string()),
+  }).index('by_visitor', ['visitorId']),
   // Pictures uploaded with scripts/add-gift-images.sh. Gifts are notes now,
   // so these are no longer dealt.
   images: defineTable({
@@ -29,8 +37,8 @@ export default defineSchema({
     /** Upvotes minus downvotes. */
     score: v.optional(v.number()),
     /**
-     * The writer's random browser ID, so they never get their own note. It's
-     * never shown. The sayings have none.
+     * The writer's visitor ID (see users), so they never get their own note.
+     * It's never shown. The sayings have none.
      */
     visitorId: v.optional(v.string()),
     /**
@@ -43,8 +51,8 @@ export default defineSchema({
     .index('by_rand', ['rand'])
     .index('by_writer', ['visitorId']),
   // Each visitor's own state: the notes they've had lately, and their votes.
-  // Visitors are anonymous: `visitorId` is a random ID kept in their
-  // browser. Their daily limits are kept by the rate limiter component.
+  // Visitors are anonymous: `visitorId` comes from their session (see
+  // users). Their daily limits are kept by the rate limiter component.
   decks: defineTable({
     visitorId: v.string(),
     /** Their latest notes, oldest first, at most RECENT_MAX (see deck.ts). */

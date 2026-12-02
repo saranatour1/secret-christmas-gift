@@ -8,6 +8,7 @@ import { choose } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
 import { dealableFor, hasLink } from './moderation'
+import { visitorOf } from './users'
 
 /** How many notes one gift open reads, at most per try. */
 const SAMPLE = 32
@@ -17,10 +18,10 @@ const TRIES = 3
 const UPGRADE_BATCH = 500
 
 /**
- * Who is asking: their browser's visitor ID, and their local midnight today
- * (in milliseconds since 1970), which is when their days start.
+ * When the visitor's days start: their local midnight today, in milliseconds
+ * since 1970. Who they are comes from their session: see users.ts.
  */
-const visitor = { visitorId: v.string(), localMidnight: v.number() }
+const visitor = { localMidnight: v.number() }
 
 /**
  * Gifts and notes the visitor has left today, and how long until their next
@@ -33,10 +34,10 @@ export const today = query({
     notesLeft: v.number(),
     nextGiftIn: v.number(),
   }),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
-    const notes = await left(ctx, 'writeNote', visitorId, localMidnight)
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
+    const notes = await left(ctx, 'submit_session', visitorId, localMidnight)
     return {
       giftsLeft: gifts.count,
       notesLeft: notes.count,
@@ -48,35 +49,28 @@ export const today = query({
 /**
  * Opens the visitor's next gift: a note from their own shuffled deck of every
  * note. Nothing repeats until they've seen them all. Counts toward their daily
- * limit, and toward the note's views.
+ * limit, and toward the note's views. Over the limit, it throws the rate
+ * limiter's error: see limits.ts.
  */
 export const openNext = mutation({
   args: visitor,
-  returns: v.union(
-    v.object({
-      kind: v.literal('note'),
-      id: v.id('notes'),
-      text: v.string(),
-      views: v.number(),
-      score: v.number(),
-      myVote: v.number(),
-      giftsLeft: v.number(),
-      nextGiftIn: v.number(),
-    }),
-    v.object({ kind: v.literal('limit'), nextGiftIn: v.number() }),
-  ),
-  handler: async (ctx, { visitorId, localMidnight }) => {
-    checkVisitor(visitorId)
-    const allowed = await rateLimiter.limit(ctx, 'openGift', {
+  returns: v.object({
+    kind: v.literal('note'),
+    id: v.id('notes'),
+    text: v.string(),
+    views: v.number(),
+    score: v.number(),
+    myVote: v.number(),
+    giftsLeft: v.number(),
+    nextGiftIn: v.number(),
+  }),
+  handler: async (ctx, { localMidnight }) => {
+    const visitorId = await visitorOf(ctx)
+    await rateLimiter.limit(ctx, 'draw_session', {
       key: visitorId,
-      config: dailyLimit('openGift', localMidnight),
+      config: dailyLimit('draw_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return {
-        kind: 'limit' as const,
-        nextGiftIn: Math.ceil(allowed.retryAfter),
-      }
-    }
 
     await addSayings(ctx)
     await upgradeNotes(ctx)
@@ -103,7 +97,7 @@ export const openNext = mutation({
       })
     } else await ctx.db.insert('decks', { visitorId, recent: remembered })
 
-    const gifts = await left(ctx, 'openGift', visitorId, localMidnight)
+    const gifts = await left(ctx, 'draw_session', visitorId, localMidnight)
     return {
       kind: 'note' as const,
       id: note._id,
@@ -119,7 +113,8 @@ export const openNext = mutation({
 
 /**
  * Adds an anonymous note to every other visitor's pool. Nobody sees who wrote
- * it. Counts toward the visitor's daily limit for notes.
+ * it. Counts toward the visitor's daily limit for notes, and toward everyone's
+ * together. Over either, it throws the rate limiter's error: see limits.ts.
  */
 export const writeNote = mutation({
   args: { ...visitor, text: v.string() },
@@ -128,7 +123,6 @@ export const writeNote = mutation({
     v.object({
       ok: v.literal(false),
       reason: v.union(
-        v.literal('limit'),
         v.literal('empty'),
         v.literal('too-long'),
         v.literal('link'),
@@ -136,8 +130,8 @@ export const writeNote = mutation({
       notesLeft: v.number(),
     }),
   ),
-  handler: async (ctx, { visitorId, localMidnight, text }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { localMidnight, text }) => {
+    const visitorId = await visitorOf(ctx)
     const note = text.trim()
     // A note that can't be sent doesn't count toward the limit.
     const problem = !note
@@ -148,17 +142,21 @@ export const writeNote = mutation({
           ? ('link' as const)
           : undefined
     if (problem) {
-      const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+      const { count } = await left(
+        ctx,
+        'submit_session',
+        visitorId,
+        localMidnight,
+      )
       return { ok: false as const, reason: problem, notesLeft: count }
     }
 
-    const allowed = await rateLimiter.limit(ctx, 'writeNote', {
+    await rateLimiter.limit(ctx, 'submit_session', {
       key: visitorId,
-      config: dailyLimit('writeNote', localMidnight),
+      config: dailyLimit('submit_session', localMidnight),
+      throws: true,
     })
-    if (!allowed.ok) {
-      return { ok: false as const, reason: 'limit' as const, notesLeft: 0 }
-    }
+    await rateLimiter.limit(ctx, 'submit_global', { throws: true })
 
     await ctx.db.insert('notes', {
       text: note,
@@ -167,7 +165,12 @@ export const writeNote = mutation({
       visitorId,
       rand: Math.random(),
     })
-    const { count } = await left(ctx, 'writeNote', visitorId, localMidnight)
+    const { count } = await left(
+      ctx,
+      'submit_session',
+      visitorId,
+      localMidnight,
+    )
     return { ok: true as const, notesLeft: count }
   },
 })
@@ -178,13 +181,12 @@ export const writeNote = mutation({
  */
 export const vote = mutation({
   args: {
-    visitorId: v.string(),
     noteId: v.id('notes'),
     value: v.union(v.literal(1), v.literal(0), v.literal(-1)),
   },
   returns: v.object({ score: v.number(), myVote: v.number() }),
-  handler: async (ctx, { visitorId, noteId, value }) => {
-    checkVisitor(visitorId)
+  handler: async (ctx, { noteId, value }) => {
+    const visitorId = await visitorOf(ctx)
     const deck = await deckOf(ctx, visitorId)
     const opened = recentOf(deck).includes(noteId)
     if (!deck || !opened) {
@@ -218,12 +220,6 @@ export const addImage = internalMutation({
   returns: v.id('images'),
   handler: (ctx, args) => ctx.db.insert('images', args),
 })
-
-function checkVisitor(visitorId: string) {
-  if (visitorId.length === 0 || visitorId.length > 64) {
-    throw new ConvexError('Invalid visitor ID')
-  }
-}
 
 function deckOf(ctx: QueryCtx, visitorId: string) {
   return ctx.db
