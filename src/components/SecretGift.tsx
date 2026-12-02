@@ -8,11 +8,14 @@ import {
 } from '../../convex/daily'
 import { openGift, today as loadToday, vote, writeNote } from '../gifts'
 import type { Note, Opened, Sent, Today } from '../gifts'
+import { pickBackground } from '../gifts/backgrounds'
+import type { Background } from '../gifts/backgrounds'
 import { pickScene, timeOfDay } from '../gifts/scenes'
 import type { Scene, TimeOfDay } from '../gifts/scenes'
 import { FrostyWindow } from './FrostyWindow'
 import { Garland } from './Garland'
 import { GiftTag } from './GiftTag'
+import { PhotoBackground } from './PhotoBackground'
 import { Present } from './Present'
 import { ScenePrint } from './ScenePrint'
 
@@ -58,6 +61,7 @@ export function SecretGift() {
   })
   const [time, setTime] = useState<TimeOfDay>()
   const [scene, setScene] = useState<Scene>()
+  const [background, setBackground] = useState<Background>()
   const [note, setNote] = useState<Note>()
   const [clear, setClear] = useState(false)
   const [draft, setDraft] = useState('')
@@ -70,10 +74,12 @@ export function SecretGift() {
   const firstScreen = useRef(true)
 
   // The scene follows the visitor's own clock, so it's picked in the browser.
+  // The background is random, so it's picked there too, after hydration.
   useEffect(() => {
     const t = timeOfDay(new Date().getHours())
     setTime(t)
     setScene(pickScene(t))
+    setBackground(pickBackground())
     let live = true
     void loadToday().then((c) => {
       if (live) setCounts(c)
@@ -143,6 +149,7 @@ export function SecretGift() {
       return
     }
     if (time) setScene((s) => pickScene(time, s?.key))
+    setBackground((b) => pickBackground(b?.key))
     setScreen('wrapped')
   }
 
@@ -188,6 +195,7 @@ export function SecretGift() {
 
   return (
     <main className="table-top relative flex min-h-screen flex-col overflow-hidden text-ink">
+      <PhotoBackground background={background} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-[background] duration-700"
