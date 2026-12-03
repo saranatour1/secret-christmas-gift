@@ -7,7 +7,7 @@ import { NOTE_MAX_LENGTH } from './daily'
 import { choose } from './deck'
 import { dailyLimit, left, rateLimiter } from './limits'
 import { messages } from './messages'
-import { dealableFor, hasLink, vReportReason } from './moderation'
+import { dealableFor, hasLink, isShareable, vReportReason } from './moderation'
 import { comfortFor, submitNote } from './noteCheck'
 import { signalsDistress } from './distress'
 import { visitorOf } from './users'
@@ -279,6 +279,16 @@ export const report = mutation({
       })
     }
     return null
+  },
+})
+
+export const shared = query({
+  args: { noteId: v.string() },
+  returns: v.union(v.object({ text: v.string() }), v.null()),
+  handler: async (ctx, { noteId }) => {
+    const id = ctx.db.normalizeId('notes', noteId)
+    const note = id ? await ctx.db.get(id) : null
+    return note && isShareable(note) ? { text: note.text } : null
   },
 })
 

@@ -76,3 +76,11 @@ export function dealableFor<N extends DealableNote>(
   )
   return wanted.length > 0 ? wanted : allowed
 }
+
+export function isShareable(note: DealableNote) {
+  return (
+    (note.visitorId === undefined || note.status === 'approved') &&
+    (note.score ?? 0) > 0 &&
+    (note.reports ?? 0) < PULL_AT_REPORTS
+  )
+}

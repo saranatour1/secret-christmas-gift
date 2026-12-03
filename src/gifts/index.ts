@@ -206,3 +206,16 @@ function randomSaying(): Opened {
     giftsLeft: GIFTS_PER_DAY,
   }
 }
+
+export async function sharedNote(noteId: string) {
+  const url = import.meta.env.VITE_CONVEX_URL as string | undefined
+  if (!url) return null
+  try {
+    const note = await new ConvexHttpClient(url).query(api.gifts.shared, {
+      noteId,
+    })
+    return note?.text ?? null
+  } catch {
+    return null
+  }
+}
