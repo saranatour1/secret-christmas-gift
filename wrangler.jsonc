@@ -14,7 +14,17 @@
       "previews_enabled": true,
     },
   ],
+  // The Databuddy website ID, for the tracker in __root.tsx and AI traffic in
+  // start.ts. It isn't a secret: every page sends it.
+  "vars": {
+    "DATABUDDY_WEBSITE_ID": "374bacf5-35c8-49fc-9415-4ff91c9d1b33",
+  },
   // Required by `wrangler preview`, which Cloudflare runs for branch builds.
-  // Empty means previews use the same settings as above.
-  "previews": {},
+  // Previews use the settings above, except vars: they only get the ones
+  // listed here.
+  "previews": {
+    "vars": {
+      "DATABUDDY_WEBSITE_ID": "374bacf5-35c8-49fc-9415-4ff91c9d1b33",
+    },
+  },
 }
