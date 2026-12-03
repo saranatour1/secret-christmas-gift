@@ -8,7 +8,8 @@ export type Vote = 1 | 0 | -1
 const signed = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero' })
 
 /**
- * Up and down votes on a note, with its score between them. One tab stop:
+ * Up and down votes on a note, with its score between them, unless it's
+ * below 0: readers aren't shown that others disliked a note. One tab stop:
  * the arrow keys move between the two. Pressing the pressed one takes the
  * vote back, so `onVote` gets 1, -1 or 0.
  */
@@ -36,8 +37,12 @@ export function VoteToggle({
         aria-live="polite"
         className="m-0 min-w-11 text-center text-base leading-5 font-extrabold tabular-nums"
       >
-        <span className="sr-only">Score </span>
-        {signed.format(score)}
+        {score >= 0 && (
+          <>
+            <span className="sr-only">Score </span>
+            {signed.format(score)}
+          </>
+        )}
       </p>
       <IconToggle value="down" label="Downvote" icon={<ArrowIcon />} />
     </ToggleGroup>
