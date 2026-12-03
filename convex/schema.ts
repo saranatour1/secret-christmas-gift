@@ -68,6 +68,7 @@ export default defineSchema({
   })
     .index('by_status', ['status'])
     .index('by_reports', ['reports'])
+    .index('by_score', ['score'])
     .index('by_rand', ['rand'])
     .index('by_writer', ['visitorId']),
   // Each visitor's own state: the notes they've had lately, and their votes.

@@ -1,5 +1,6 @@
-// Readers reporting notes (gifts.ts `report`), and the reports reaching the
-// review queue (review.ts), against convex-test.
+// Readers reporting notes (gifts.ts `report`) and voting them down (gifts.ts
+// `vote`), and both reaching the review queue (review.ts), against
+// convex-test.
 import { convexTest } from 'convex-test'
 import authTest from '@convex-dev/auth/test'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { api, internal } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
+import { HIDE_AT_SCORE } from '../../convex/moderation'
 import schema from '../../convex/schema'
 
 const modules = import.meta.glob('../../convex/**/*.ts')
@@ -95,6 +97,17 @@ async function dealt(t: Backend) {
 
 const reportedQueue = async (t: Backend) =>
   (await t.query(internal.review.queue, {})).reported
+
+const votedQueue = async (t: Backend) =>
+  (await t.query(internal.review.queue, {})).voted
+
+/** `count` readers who have opened `noteId` each vote it down. */
+async function voteDown(t: Backend, noteId: Id<'notes'>, count: number) {
+  for (let i = 0; i < count; i++) {
+    const reader = await readerOf(t, noteId)
+    await reader.as.mutation(api.gifts.vote, { noteId, value: -1 })
+  }
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -208,5 +221,50 @@ describe('reporting a note', () => {
     await expect(report(reader, notes[5])).rejects.toMatchObject({
       data: { kind: 'RateLimited', name: 'report_session' },
     })
+  })
+})
+
+describe('voting a note down', () => {
+  it('queues an approved note once its score reaches HIDE_AT_SCORE, lowest first', async () => {
+    const t = setup()
+    const borderline = await approvedNote(t, 'Borderline')
+    const hidden = await approvedNote(t, 'Hidden')
+    const lowest = await approvedNote(t, 'Lowest')
+    await voteDown(t, borderline, -HIDE_AT_SCORE - 1)
+    await voteDown(t, hidden, -HIDE_AT_SCORE)
+    await voteDown(t, lowest, -HIDE_AT_SCORE + 1)
+
+    expect(await votedQueue(t)).toEqual([
+      expect.objectContaining({
+        noteId: lowest,
+        text: 'Lowest',
+        score: HIDE_AT_SCORE - 1,
+      }),
+      expect.objectContaining({ noteId: hidden, score: HIDE_AT_SCORE }),
+    ])
+  })
+
+  it('leaves out the sayings, and notes with no score', async () => {
+    const t = setup()
+    await t.run(async (ctx) => {
+      await ctx.db.insert('notes', { text: 'A saying', score: -10 })
+      await ctx.db.insert('notes', {
+        text: 'From before scores',
+        visitorId: 'old',
+        status: 'approved',
+      })
+    })
+    expect(await votedQueue(t)).toEqual([])
+  })
+
+  it('keeps an approved note in the queue, and drops a rejected one', async () => {
+    const t = setup()
+    const noteId = await approvedNote(t)
+    await voteDown(t, noteId, -HIDE_AT_SCORE)
+
+    await t.mutation(internal.review.approve, { noteId })
+    expect((await votedQueue(t)).map((n) => n.noteId)).toEqual([noteId])
+    await t.mutation(internal.review.reject, { noteId, reasons: ['mean'] })
+    expect(await votedQueue(t)).toEqual([])
   })
 })
