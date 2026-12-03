@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { track } from '@databuddy/sdk'
 
 import type { Note } from '../gifts'
 import { shareLinks, shareUrl } from '../share/links'
@@ -26,6 +27,7 @@ export function ShareNote({ note }: { note: Note }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Share on X"
+          onClick={() => track('note_shared', { platform: 'x' })}
         >
           X
         </a>
@@ -35,6 +37,7 @@ export function ShareNote({ note }: { note: Note }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Share on Reddit"
+          onClick={() => track('note_shared', { platform: 'reddit' })}
         >
           Reddit
         </a>
@@ -42,7 +45,10 @@ export function ShareNote({ note }: { note: Note }) {
           grow
           onClick={async () => {
             await navigator.clipboard.writeText(url).then(
-              () => setCopied(true),
+              () => {
+                setCopied(true)
+                track('note_shared', { platform: 'link' })
+              },
               () => undefined,
             )
           }}

@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
+import { track } from '@databuddy/sdk'
 
 import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
 import type { ReportReason } from '../../convex/moderation'
@@ -82,9 +83,10 @@ export function useGiftFlow() {
 
   /** Once the present has finished opening, shows what was in it. */
   function opened() {
-    void opening.current?.then((result) =>
-      dispatch({ type: 'opened', result, clear: reducedMotion() }),
-    )
+    void opening.current?.then((result) => {
+      if (result.kind === 'note') track('gift_opened')
+      dispatch({ type: 'opened', result, clear: reducedMotion() })
+    })
   }
 
   function openAnother() {
@@ -101,7 +103,9 @@ export function useGiftFlow() {
   async function send() {
     const result = await writeNote(draft)
     dispatch({ type: 'sent', result })
+    // A struggling writer's note isn't kept, and isn't counted here either.
     if (result.ok && result.status === 'pending') {
+      track('note_sent')
       void waitForCheck(result.noteId)
     }
   }
