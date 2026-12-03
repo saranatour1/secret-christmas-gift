@@ -20,8 +20,7 @@ export default defineSchema({
     visitorId: v.string(),
     ipHash: v.optional(v.string()),
   }),
-  // Pictures uploaded with scripts/add-gift-images.sh. Gifts are notes now,
-  // so these are no longer dealt.
+  // Pictures from before gifts were notes. They're no longer dealt or added.
   images: defineTable({
     storageId: v.id('_storage'),
     alt: v.string(),

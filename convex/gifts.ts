@@ -1,6 +1,6 @@
 import { ConvexError, v } from 'convex/values'
 
-import { internalMutation, mutation, query } from './_generated/server'
+import { mutation, query } from './_generated/server'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { NOTE_MAX_LENGTH } from './daily'
@@ -302,20 +302,6 @@ export const shared = query({
       .unique()
     return note && isShareable(note) ? { text: note.text } : null
   },
-})
-
-/** Used by scripts/add-gift-images.sh: where to upload a file. */
-export const generateUploadUrl = internalMutation({
-  args: {},
-  returns: v.string(),
-  handler: (ctx) => ctx.storage.generateUploadUrl(),
-})
-
-/** Used by scripts/add-gift-images.sh: adds an uploaded file to the pool. */
-export const addImage = internalMutation({
-  args: { storageId: v.id('_storage'), alt: v.string() },
-  returns: v.id('images'),
-  handler: (ctx, args) => ctx.db.insert('images', args),
 })
 
 function deckOf(ctx: QueryCtx, visitorId: string) {
