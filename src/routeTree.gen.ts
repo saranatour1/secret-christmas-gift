@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRefreshRouteImport } from './routes/auth/refresh'
 import { Route as AuthSessionRouteImport } from './routes/auth/session'
 import { Route as NNoteIdRouteImport } from './routes/n/$noteId'
+import { Route as OgIndexRouteImport } from './routes/og/index'
 import { Route as OgNoteIdRouteImport } from './routes/og/$noteId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +36,11 @@ const NNoteIdRoute = NNoteIdRouteImport.update({
   path: '/n/$noteId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OgIndexRoute = OgIndexRouteImport.update({
+  id: '/og/',
+  path: '/og/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgNoteIdRoute = OgNoteIdRouteImport.update({
   id: '/og/$noteId',
   path: '/og/$noteId',
@@ -47,6 +53,7 @@ export interface FileRoutesByFullPath {
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
   '/og/$noteId': typeof OgNoteIdRoute
+  '/og/': typeof OgIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +61,7 @@ export interface FileRoutesByTo {
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
   '/og/$noteId': typeof OgNoteIdRoute
+  '/og': typeof OgIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,6 +70,7 @@ export interface FileRoutesById {
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
   '/og/$noteId': typeof OgNoteIdRoute
+  '/og/': typeof OgIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -71,8 +80,15 @@ export interface FileRouteTypes {
     | '/auth/session'
     | '/n/$noteId'
     | '/og/$noteId'
+    | '/og/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth/refresh' | '/auth/session' | '/n/$noteId' | '/og/$noteId'
+  to:
+    | '/'
+    | '/auth/refresh'
+    | '/auth/session'
+    | '/n/$noteId'
+    | '/og/$noteId'
+    | '/og'
   id:
     | '__root__'
     | '/'
@@ -80,6 +96,7 @@ export interface FileRouteTypes {
     | '/auth/session'
     | '/n/$noteId'
     | '/og/$noteId'
+    | '/og/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -88,6 +105,7 @@ export interface RootRouteChildren {
   AuthSessionRoute: typeof AuthSessionRoute
   NNoteIdRoute: typeof NNoteIdRoute
   OgNoteIdRoute: typeof OgNoteIdRoute
+  OgIndexRoute: typeof OgIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -120,6 +138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NNoteIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/og/': {
+      id: '/og/'
+      path: '/og'
+      fullPath: '/og/'
+      preLoaderRoute: typeof OgIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/$noteId': {
       id: '/og/$noteId'
       path: '/og/$noteId'
@@ -136,6 +161,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthSessionRoute: AuthSessionRoute,
   NNoteIdRoute: NNoteIdRoute,
   OgNoteIdRoute: OgNoteIdRoute,
+  OgIndexRoute: OgIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
