@@ -22,6 +22,7 @@
     "@convex-dev/auth": "2.1.0",
     "@convex-dev/rate-limiter": "0.4.3",
     "@convex-dev/workpool": "0.5.0",
+    "@databuddy/sdk": "3.9.0",
     "@resvg/resvg-wasm": "2.6.2",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "0.10.15",

@@ -1,7 +1,9 @@
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
+import { DatabuddyProvider } from '@databuddy/sdk/react'
 
+import { DATABUDDY_CLIENT_ID } from '../analytics'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -19,6 +21,7 @@ export const Route = createRootRoute({
       },
     ],
     links: [
+      { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
       {
         rel: 'preconnect',
@@ -46,6 +49,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         {children}
+        <DatabuddyProvider
+          clientId={DATABUDDY_CLIENT_ID}
+          autocapture={{ webVitals: true, errors: true, outgoingLinks: true }}
+          // One page in the dashboard for every shared note, not one each.
+          maskPaths={['/n/*']}
+          replay
+        />
         <TanStackDevtools
           config={{
             position: 'bottom-right',
