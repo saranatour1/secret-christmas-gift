@@ -15,11 +15,9 @@ const NOTE_FONT = '"Shantell Sans", system-ui, sans-serif'
  */
 export function FrostyWindow({
   text,
-  sceneUrl,
   clear,
 }: {
   text: string
-  sceneUrl: string
   clear: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -30,7 +28,6 @@ export function FrostyWindow({
   useEffect(() => {
     if (!canvas.current) return
     const g = createGlass(canvas.current, {
-      src: sceneUrl,
       text,
       font: NOTE_FONT,
       start: startClear.current ? 'clear' : 'fogged',
@@ -40,7 +37,7 @@ export function FrostyWindow({
       g.destroy()
       glass.current = null
     }
-  }, [text, sceneUrl])
+  }, [text])
 
   useEffect(() => {
     if (shown.current === clear) return

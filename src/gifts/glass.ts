@@ -20,6 +20,20 @@ type Drop = { x: number; y: number; vy: number; r: number; seed: number }
 /** Radius of the wiping fingertip, and the width of its soft edge, in CSS px. */
 const TIP = 24
 const RIM = 6
+/**
+ * Fairy lights out of focus behind the glass: where each one is, as fractions
+ * of the pane, how big its glow is, as a fraction of the pane's shorter side,
+ * and its color and brightness.
+ */
+const LIGHTS: ReadonlyArray<[number, number, number, string, number]> = [
+  [0.08, 0.16, 0.2, '255,190,110', 0.55],
+  [0.3, 0.1, 0.16, '255,120,90', 0.4],
+  [0.52, 0.18, 0.2, '255,200,120', 0.5],
+  [0.74, 0.1, 0.15, '140,220,170', 0.3],
+  [0.94, 0.2, 0.2, '255,170,100', 0.5],
+  [0.18, 0.78, 0.26, '255,180,100', 0.3],
+  [0.84, 0.82, 0.24, '255,140,90', 0.28],
+]
 /** How fast the frost comes back once wiping stops, per second. */
 const REGROW = 0.22
 /** Seconds after the last wipe before the frost starts coming back. */
@@ -27,7 +41,7 @@ const REST = 1.4
 
 export function createGlass(
   canvas: HTMLCanvasElement,
-  options: { src: string; text: string; font: string; start: GlassStart },
+  options: { text: string; font: string; start: GlassStart },
 ): Glass {
   const ctx = canvas.getContext('2d')
   if (!ctx)
@@ -51,7 +65,6 @@ export function createGlass(
   let w = 0
   let h = 0
   let dpr = 1
-  let image: HTMLImageElement | undefined
   let ready = false
   let dead = false
   let raf = 0
@@ -89,16 +102,28 @@ export function createGlass(
     return true
   }
 
-  function cover(
-    g: CanvasRenderingContext2D,
-    img: HTMLImageElement,
-    cw: number,
-    ch: number,
-  ) {
-    const iw = img.naturalWidth || 800
-    const ih = img.naturalHeight || 800
-    const k = Math.max(cw / iw, ch / ih)
-    g.drawImage(img, (cw - iw * k) / 2, (ch - ih * k) / 2, iw * k, ih * k)
+  /** Behind the glass: a warm room at dusk, filling `cw` × `ch`. */
+  function room(g: CanvasRenderingContext2D, cw: number, ch: number) {
+    const wall = g.createLinearGradient(0, 0, 0, ch)
+    wall.addColorStop(0, '#6b4430')
+    wall.addColorStop(1, '#3a2418')
+    g.fillStyle = wall
+    g.fillRect(0, 0, cw, ch)
+    const unit = Math.min(cw, ch)
+    for (const [x, y, r, rgb, alpha] of LIGHTS) {
+      const glow = g.createRadialGradient(
+        x * cw,
+        y * ch,
+        0,
+        x * cw,
+        y * ch,
+        r * unit,
+      )
+      glow.addColorStop(0, `rgba(${rgb},${alpha})`)
+      glow.addColorStop(1, `rgba(${rgb},0)`)
+      g.fillStyle = glow
+      g.fillRect(0, 0, cw, ch)
+    }
   }
 
   function wrap(g: CanvasRenderingContext2D, text: string, max: number) {
@@ -117,12 +142,11 @@ export function createGlass(
   }
 
   function paintLayers() {
-    if (!image) return
-    // Through clear glass: the scene in warm dusk light, and the note.
+    // Through clear glass: the room, and the note.
     let g = draw2d(sharp)
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, w, h)
-    cover(g, image, w, h)
+    room(g, w, h)
     g.fillStyle = 'rgba(36,16,6,0.5)'
     g.fillRect(0, 0, w, h)
     let size = 26
@@ -143,14 +167,13 @@ export function createGlass(
     lines.forEach((line, i) => g.fillText(line, w / 2, top + i * lineHeight))
     g.shadowColor = 'transparent'
 
-    // Through frost: the same scene scattered into soft light, with beads of
+    // Through frost: the same room scattered into soft light, with beads of
     // condensation.
     const tiny = document.createElement('canvas')
     tiny.width = Math.max(8, Math.round(w / 14))
     tiny.height = Math.max(8, Math.round(h / 14))
     const t = draw2d(tiny)
-    t.imageSmoothingQuality = 'high'
-    cover(t, image, tiny.width, tiny.height)
+    room(t, tiny.width, tiny.height)
     g = draw2d(frost)
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.imageSmoothingEnabled = true
@@ -303,7 +326,7 @@ export function createGlass(
     c.globalCompositeOperation = 'source-over'
     view.drawImage(comp, 0, 0)
 
-    // Drops: small lenses with the scene upside down in each, dark at the rim.
+    // Drops: small lenses with the room upside down in each, dark at the rim.
     view.setTransform(dpr, 0, 0, dpr, 0, 0)
     for (const d of drops) {
       const ry = d.r * (1 + Math.min(d.vy, 240) / 600)
@@ -350,7 +373,7 @@ export function createGlass(
     if (dead) return
     const dt = Math.min(1 / 30, Math.max(0, (now - last) / 1000))
     last = now
-    if (resize() && image) paintLayers()
+    if (resize() && ready) paintLayers()
     if (ready) {
       stepFog(dt)
       stepDrops(dt)
@@ -379,16 +402,9 @@ export function createGlass(
     hold = true
   }
 
-  const img = new Image()
-  const loaded = new Promise<void>((resolve) => {
-    img.onload = () => resolve()
-    img.onerror = () => resolve()
-  })
-  img.src = options.src
   const font = document.fonts.load(`500 24px ${options.font}`).catch(() => [])
-  void Promise.all([loaded, font]).then(() => {
+  void font.then(() => {
     if (dead) return
-    image = img
     resize()
     paintLayers()
     ready = true

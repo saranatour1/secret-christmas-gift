@@ -1,7 +1,7 @@
-import type { TimeOfDay } from '../gifts/scenes'
+import type { TimeOfDay } from '../gifts/time'
+import { GiftTag } from './GiftTag'
 import { Garland } from './Garland'
 import { PaintedBackground } from './PaintedBackground'
-import { ScenePrint } from './ScenePrint'
 import { Support } from './Support'
 import { LimitScreen } from './screens/LimitScreen'
 import {
@@ -26,13 +26,14 @@ const LIGHTS: Record<TimeOfDay, string> = {
 }
 
 /**
- * The page: the painting and light behind it, the garland, the scene print,
- * and the screen the visitor is on. What each screen shows is in screens/;
- * how the visitor moves between them is in useGiftFlow and gifts/flow.ts.
+ * The page: the painting and light behind it, the garland, the tag with
+ * today's count (tied to the present while there is one), and the screen
+ * the visitor is on. What each screen shows is in screens/; how the visitor
+ * moves between them is in useGiftFlow and gifts/flow.ts.
  */
 export function SecretGift() {
   const flow = useGiftFlow()
-  const { state, time, scene, background } = flow
+  const { state, time, background } = flow
   const { screen, note } = state
 
   return (
@@ -45,14 +46,16 @@ export function SecretGift() {
       />
       <Garland />
       <div className="relative mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-[18px] px-5 pt-16 pb-7 lg:max-w-[540px]">
-        {screen !== 'revealed' && screen !== 'distress' && (
-          <ScenePrint scene={scene} tag={leftToday(state)} />
+        {!['wrapped', 'opening', 'revealed', 'distress'].includes(screen) && (
+          <GiftTag live className="-mb-1 -rotate-3 self-center">
+            {leftToday(state)}
+          </GiftTag>
         )}
         {(screen === 'wrapped' || screen === 'opening') && (
           <WrappedScreen flow={flow} />
         )}
-        {screen === 'revealed' && note && scene && (
-          <RevealedScreen flow={flow} note={note} scene={scene} />
+        {screen === 'revealed' && note && (
+          <RevealedScreen flow={flow} note={note} />
         )}
         {screen === 'write' && <WriteScreen flow={flow} />}
         {screen === 'checking' && <CheckingScreen flow={flow} />}

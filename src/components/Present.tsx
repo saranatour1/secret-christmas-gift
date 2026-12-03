@@ -50,7 +50,7 @@ export function Present({
 
   return (
     <Button
-      className="present relative z-10 -mt-11 self-center"
+      className="present relative self-center"
       aria-label="Open your gift"
       onClick={onOpen}
     >
@@ -59,7 +59,7 @@ export function Present({
         width={480}
         height={480}
         aria-hidden="true"
-        className="block size-[220px]"
+        className="block size-[260px] short:max-lg:size-[220px] lg:size-[300px]"
       />
     </Button>
   )

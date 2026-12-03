@@ -14,8 +14,8 @@ import type { Opened } from '../gifts'
 import { pickBackground } from '../gifts/backgrounds'
 import type { Background } from '../gifts/backgrounds'
 import { flow, initialFlow } from '../gifts/flow'
-import { pickScene, timeOfDay } from '../gifts/scenes'
-import type { Scene, TimeOfDay } from '../gifts/scenes'
+import { timeOfDay } from '../gifts/time'
+import type { TimeOfDay } from '../gifts/time'
 import type { Vote } from './ui/VoteToggle'
 import { NETWORK_LIMIT, waitFor } from './screens/words'
 
@@ -26,8 +26,8 @@ const CHECK_TRIES = 40
 /**
  * The page's state (see gifts/flow.ts) and everything that talks to Convex
  * or the browser: loading today's counts, opening gifts, sending notes and
- * waiting for their check, voting, reporting, the scene and painting for
- * the visitor's time of day, and moving focus to each new screen's heading.
+ * waiting for their check, voting, reporting, the painting and the visitor's
+ * time of day, and moving focus to each new screen's heading.
  */
 export function useGiftFlow() {
   const [state, dispatch] = useReducer(
@@ -36,7 +36,6 @@ export function useGiftFlow() {
     initialFlow,
   )
   const [time, setTime] = useState<TimeOfDay>()
-  const [scene, setScene] = useState<Scene>()
   const [background, setBackground] = useState<Background>()
   const [now, setNow] = useState(() => Date.now())
   const opening = useRef<Promise<Opened> | null>(null)
@@ -44,12 +43,10 @@ export function useGiftFlow() {
   const firstScreen = useRef(true)
   const { screen, note, draft } = state
 
-  // The scene follows the visitor's own clock, so it's picked in the browser.
+  // The light follows the visitor's own clock, so it's set in the browser.
   // The background is random, so it's picked there too, after hydration.
   useEffect(() => {
-    const t = timeOfDay(new Date().getHours())
-    setTime(t)
-    setScene(pickScene(t))
+    setTime(timeOfDay(new Date().getHours()))
     setBackground(pickBackground())
     let live = true
     void loadToday().then((counts) => {
@@ -92,7 +89,6 @@ export function useGiftFlow() {
 
   function openAnother() {
     if (state.counts.giftsLeft > 0) {
-      if (time) setScene((s) => pickScene(time, s?.key))
       setBackground((b) => pickBackground(b?.key))
     }
     dispatch({ type: 'anotherPressed' })
@@ -163,7 +159,6 @@ export function useGiftFlow() {
   return {
     state,
     time,
-    scene,
     background,
     now,
     heading,
