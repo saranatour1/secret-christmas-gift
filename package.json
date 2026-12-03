@@ -22,6 +22,7 @@
     "@convex-dev/auth": "2.1.0",
     "@convex-dev/rate-limiter": "0.4.3",
     "@convex-dev/workpool": "0.5.0",
+    "@resvg/resvg-wasm": "2.6.2",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "0.10.15",
     "@tanstack/react-router": "1.170.46",
@@ -33,6 +34,7 @@
     "convex": "1.51.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "satori": "0.32.0",
     "tailwindcss": "^4.1.18"
   },
   "devDependencies": {

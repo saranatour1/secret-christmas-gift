@@ -1,6 +1,7 @@
 import type { Note } from '../../gifts'
 import { FrostyWindow } from '../FrostyWindow'
 import { GiftTag } from '../GiftTag'
+import { ShareNote } from '../ShareNote'
 import { Button } from '../ui/Button'
 import { IconToggle } from '../ui/IconToggle'
 import { ReportMenu } from '../ui/ReportMenu'
@@ -59,6 +60,7 @@ export function RevealedScreen({ flow, note }: { flow: GiftFlow; note: Note }) {
         >
           {note.myVote === -1 ? 'Got it. You won’t get this note again.' : ''}
         </p>
+        <ShareNote key={note.id} note={note} />
         {note.id && <ReportMenu key={note.id} onReport={flow.sendReport} />}
         <div className="mt-4 flex gap-2.5">
           <Button grow onClick={flow.startWriting}>

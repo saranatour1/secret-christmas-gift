@@ -7,6 +7,7 @@ import {
   PULL_AT_REPORTS,
   dealableFor,
   hasLink,
+  isShareable,
 } from '../../convex/moderation'
 
 describe('hasLink', () => {
@@ -109,5 +110,34 @@ describe('dealableFor', () => {
     expect(
       ids(dealableFor([saying, liked], 'me', {}, ['liked', 'saying'])),
     ).toEqual(['saying', 'liked'])
+  })
+})
+
+describe('isShareable', () => {
+  const approved = { _id: 'a', visitorId: 'writer', status: 'approved' }
+
+  it('shares an approved note once it is voted up', () => {
+    expect(isShareable({ ...approved, score: 1 })).toBe(true)
+    expect(isShareable({ ...approved, score: 0 })).toBe(false)
+    expect(isShareable({ ...approved })).toBe(false)
+    expect(isShareable({ ...approved, score: -1 })).toBe(false)
+  })
+
+  it.each(['pending', 'needs_review', 'rejected', 'distress', undefined])(
+    'never shares a written note that is %s',
+    (status) => {
+      expect(isShareable({ ...approved, status, score: 5 })).toBe(false)
+    },
+  )
+
+  it('stops sharing a note once enough readers report it', () => {
+    const liked = { ...approved, score: 3 }
+    expect(isShareable({ ...liked, reports: PULL_AT_REPORTS - 1 })).toBe(true)
+    expect(isShareable({ ...liked, reports: PULL_AT_REPORTS })).toBe(false)
+  })
+
+  it('shares a built-in saying once it is voted up', () => {
+    expect(isShareable({ _id: 's', score: 1 })).toBe(true)
+    expect(isShareable({ _id: 's', score: 0 })).toBe(false)
   })
 })

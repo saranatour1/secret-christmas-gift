@@ -79,14 +79,14 @@ describe('an agent', () => {
 
 describe('an opened gift', () => {
   /** Opens a gift holding note n1, voted on by nobody yet. */
-  async function openNote(user: ReturnType<typeof userEvent.setup>) {
+  async function openNote(user: ReturnType<typeof userEvent.setup>, score = 2) {
     gifts.openGift.mockResolvedValue({
       kind: 'note',
       note: {
         id: 'n1',
         text: 'Rest counts as progress too.',
         views: 3,
-        score: 2,
+        score,
         myVote: 0,
       },
       giftsLeft: 2,
@@ -145,6 +145,29 @@ describe('an opened gift', () => {
     ).toBeTruthy()
   })
 
+  it('offers to share a note people voted up', async () => {
+    const user = userEvent.setup()
+    await openNote(user)
+    const page = `${window.location.origin}/n/n1`
+    const x = new URL(
+      screen.getByRole('link', { name: 'Share on X' }).getAttribute('href')!,
+    )
+    expect(x.searchParams.get('url')).toBe(page)
+    const reddit = new URL(
+      screen
+        .getByRole('link', { name: 'Share on Reddit' })
+        .getAttribute('href')!,
+    )
+    expect(reddit.searchParams.get('url')).toBe(page)
+  })
+
+  it('asks for an upvote before a note can be shared', async () => {
+    const user = userEvent.setup()
+    await openNote(user, 0)
+    expect(screen.getByText('Vote it up to share it.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Share on X' })).toBeNull()
+  })
+
   it('is all there for an agent, which can vote', async () => {
     gifts.vote.mockResolvedValue({ score: 3, myVote: 1 })
     const user = userEvent.setup()
@@ -161,6 +184,7 @@ describe('an opened gift', () => {
       'Rate this note',
       'Upvote',
       'Downvote',
+      'Copy link',
       'Report this note',
       'Write a note',
       'Open another',
