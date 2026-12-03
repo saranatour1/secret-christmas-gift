@@ -17,6 +17,7 @@ import type * as limits from "../limits.js";
 import type * as messages from "../messages.js";
 import type * as moderation from "../moderation.js";
 import type * as noteCheck from "../noteCheck.js";
+import type * as pictures from "../pictures.js";
 import type * as review from "../review.js";
 import type * as sessions from "../sessions.js";
 import type * as users from "../users.js";
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   moderation: typeof moderation;
   noteCheck: typeof noteCheck;
+  pictures: typeof pictures;
   review: typeof review;
   sessions: typeof sessions;
   users: typeof users;
