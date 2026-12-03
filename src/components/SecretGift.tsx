@@ -1,4 +1,4 @@
-import type { TimeOfDay } from '../gifts/scenes'
+import type { TimeOfDay } from '../gifts/time'
 import { GiftTag } from './GiftTag'
 import { Garland } from './Garland'
 import { PaintedBackground } from './PaintedBackground'
@@ -33,7 +33,7 @@ const LIGHTS: Record<TimeOfDay, string> = {
  */
 export function SecretGift() {
   const flow = useGiftFlow()
-  const { state, time, scene, background } = flow
+  const { state, time, background } = flow
   const { screen, note } = state
 
   return (
@@ -54,8 +54,8 @@ export function SecretGift() {
         {(screen === 'wrapped' || screen === 'opening') && (
           <WrappedScreen flow={flow} />
         )}
-        {screen === 'revealed' && note && scene && (
-          <RevealedScreen flow={flow} note={note} scene={scene} />
+        {screen === 'revealed' && note && (
+          <RevealedScreen flow={flow} note={note} />
         )}
         {screen === 'write' && <WriteScreen flow={flow} />}
         {screen === 'checking' && <CheckingScreen flow={flow} />}

@@ -1,5 +1,4 @@
 import type { Note } from '../../gifts'
-import type { Scene } from '../../gifts/scenes'
 import { FrostyWindow } from '../FrostyWindow'
 import { GiftTag } from '../GiftTag'
 import { Button } from '../ui/Button'
@@ -12,15 +11,7 @@ import type { GiftFlow } from '../useGiftFlow'
 import { count, leftToday } from './words'
 
 /** The opened gift: its note behind frosty glass, votes, and what's next. */
-export function RevealedScreen({
-  flow,
-  note,
-  scene,
-}: {
-  flow: GiftFlow
-  note: Note
-  scene: Scene
-}) {
+export function RevealedScreen({ flow, note }: { flow: GiftFlow; note: Note }) {
   const { state, heading } = flow
   return (
     <div className="relative mt-3">
@@ -34,10 +25,7 @@ export function RevealedScreen({
             tabIndex={-1}
             className="text-lg leading-[26px] font-extrabold outline-none"
           >
-            A note for you{' '}
-            <span className="text-sm font-semibold text-muted">
-              · {scene.label}
-            </span>
+            A note for you
           </h2>
           <IconToggle
             label="Show note"
@@ -45,11 +33,7 @@ export function RevealedScreen({
             pressed={state.clear}
             onPressedChange={flow.setClear}
           />
-          <FrostyWindow
-            text={note.text}
-            sceneUrl={scene.url}
-            clear={state.clear}
-          />
+          <FrostyWindow text={note.text} clear={state.clear} />
         </div>
         <p className="sr-only">{note.text}</p>
         <p className="mt-2.5 text-sm leading-5 text-muted">
