@@ -1,7 +1,7 @@
 // The AI check on new notes: the prompt, the models that run it, and how
 // their answers become one verdict. Plain functions, so they can be tested
-// with a fake model (see src/gifts/verdict.test.ts). The Convex side is in
-// noteCheck.ts.
+// with a fake model (see tests/verdict.test.ts). The Convex side is in
+// model/noteCheck.ts.
 import { v } from 'convex/values'
 
 import { signalsDistress } from './distress'

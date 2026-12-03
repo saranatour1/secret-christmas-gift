@@ -1,7 +1,7 @@
 // Where a visitor is on the page, and what each step leaves behind: plain
 // data and a reducer, so every move between screens can be tested without
 // a browser. The words for each state live with the screens that show them.
-import type { Reason } from '../../convex/verdict'
+import type { Reason } from '../../convex/lib/verdict'
 import type { Checked, Note, Opened, Sent, Today } from '.'
 
 export type Screen =

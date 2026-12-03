@@ -6,18 +6,23 @@
 // Convex dashboard: these are internal functions, so only people with access
 // to the deployment can run them.
 //
-// 1. Run `review:queue` from the Functions page to see what's waiting.
-// 2. Run `review:approve` or `review:reject` with a note's `noteId`.
+// 1. Run `model/review:queue` from the Functions page to see what's waiting.
+// 2. Run `model/review:approve` or `model/review:reject` with a note's
+//    `noteId`.
 //
 // Changing a note's `status` in the Data page works too; these also record
 // when a person decided, so a rejection they agreed with leaves the queue.
 import { ConvexError, v } from 'convex/values'
 
-import type { Doc, Id } from './_generated/dataModel'
-import { internalMutation, internalQuery } from './_generated/server'
-import type { MutationCtx } from './_generated/server'
-import { HIDE_AT_SCORE, PULL_AT_REPORTS, vReportReason } from './moderation'
-import { vReason } from './verdict'
+import type { Doc, Id } from '../_generated/dataModel'
+import { internalMutation, internalQuery } from '../_generated/server'
+import type { MutationCtx } from '../_generated/server'
+import {
+  HIDE_AT_SCORE,
+  PULL_AT_REPORTS,
+  vReportReason,
+} from '../lib/moderation'
+import { vReason } from '../lib/verdict'
 
 /** How many notes of each kind the queue shows at once. */
 const QUEUE_SIZE = 50

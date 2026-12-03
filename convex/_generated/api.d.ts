@@ -8,21 +8,23 @@
  * @module
  */
 
+import type * as api_gifts from "../api/gifts.js";
+import type * as api_noteCheck from "../api/noteCheck.js";
 import type * as auth from "../auth.js";
-import type * as daily from "../daily.js";
-import type * as deck from "../deck.js";
-import type * as distress from "../distress.js";
-import type * as gifts from "../gifts.js";
-import type * as limits from "../limits.js";
-import type * as messages from "../messages.js";
-import type * as moderation from "../moderation.js";
-import type * as noteCheck from "../noteCheck.js";
-import type * as painter from "../painter.js";
-import type * as review from "../review.js";
-import type * as sessions from "../sessions.js";
-import type * as slugs from "../slugs.js";
-import type * as users from "../users.js";
-import type * as verdict from "../verdict.js";
+import type * as lib_daily from "../lib/daily.js";
+import type * as lib_deck from "../lib/deck.js";
+import type * as lib_distress from "../lib/distress.js";
+import type * as lib_limits from "../lib/limits.js";
+import type * as lib_messages from "../lib/messages.js";
+import type * as lib_moderation from "../lib/moderation.js";
+import type * as lib_sessions from "../lib/sessions.js";
+import type * as lib_slugs from "../lib/slugs.js";
+import type * as lib_verdict from "../lib/verdict.js";
+import type * as model_gifts from "../model/gifts.js";
+import type * as model_noteCheck from "../model/noteCheck.js";
+import type * as model_painter from "../model/painter.js";
+import type * as model_review from "../model/review.js";
+import type * as model_users from "../model/users.js";
 
 import type {
   ApiFromModules,
@@ -31,21 +33,23 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "api/gifts": typeof api_gifts;
+  "api/noteCheck": typeof api_noteCheck;
   auth: typeof auth;
-  daily: typeof daily;
-  deck: typeof deck;
-  distress: typeof distress;
-  gifts: typeof gifts;
-  limits: typeof limits;
-  messages: typeof messages;
-  moderation: typeof moderation;
-  noteCheck: typeof noteCheck;
-  painter: typeof painter;
-  review: typeof review;
-  sessions: typeof sessions;
-  slugs: typeof slugs;
-  users: typeof users;
-  verdict: typeof verdict;
+  "lib/daily": typeof lib_daily;
+  "lib/deck": typeof lib_deck;
+  "lib/distress": typeof lib_distress;
+  "lib/limits": typeof lib_limits;
+  "lib/messages": typeof lib_messages;
+  "lib/moderation": typeof lib_moderation;
+  "lib/sessions": typeof lib_sessions;
+  "lib/slugs": typeof lib_slugs;
+  "lib/verdict": typeof lib_verdict;
+  "model/gifts": typeof model_gifts;
+  "model/noteCheck": typeof model_noteCheck;
+  "model/painter": typeof model_painter;
+  "model/review": typeof model_review;
+  "model/users": typeof model_users;
 }>;
 
 /**

@@ -2,7 +2,7 @@
 // Gateway. The fixtures are in moderation.fixtures.ts.
 import { describe, expect, it } from 'vite-plus/test'
 
-import { signalsDistress } from '../../convex/distress'
+import { signalsDistress } from '../lib/distress'
 import {
   JUDGES,
   MODELS,
@@ -12,8 +12,8 @@ import {
   looksLikeInjection,
   parseVerdict,
   promptFor,
-} from '../../convex/verdict'
-import type { Judge, Model, Verdict } from '../../convex/verdict'
+} from '../lib/verdict'
+import type { Judge, Model, Verdict } from '../lib/verdict'
 import { disagreements, fixtures } from './moderation.fixtures'
 
 /** A model that answers with `verdict` whatever it's asked. */

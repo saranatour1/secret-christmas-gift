@@ -1,8 +1,8 @@
 import { HOUR, RateLimiter, calculateRateLimit } from '@convex-dev/rate-limiter'
 import type { RateLimitConfig } from '@convex-dev/rate-limiter'
 
-import { components } from './_generated/api'
-import type { QueryCtx } from './_generated/server'
+import { components } from '../_generated/api'
+import type { QueryCtx } from '../_generated/server'
 import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
 
 /**
@@ -11,10 +11,10 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  * the visitor when to try again. Throwing undoes the whole call, so a call
  * stopped by one bucket uses nothing up from the others.
  *
- * Per session (keyed on the visitor, see users.ts):
+ * Per session (keyed on the visitor, see `visitorOf` in sessions.ts):
  * - `draw_session`: gifts opened, GIFTS_PER_DAY a day.
  * - `submit_session`: notes sent, NOTES_PER_DAY a day.
- * - `report_session`: notes reported, 5 a day (see gifts.ts `report`).
+ * - `report_session`: notes reported, 5 a day (see model/gifts.ts `report`).
  *
  * Those two daily ones are fixed windows of a day that start at the visitor's
  * local midnight, so they reset then; their config is built per call by
@@ -27,7 +27,7 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  * - `session_create`: new sessions, about 300 an hour, against farming
  *   sessions to get around the per-session limits.
  * - `ai_check_global` and `ai_check_global_daily`: AI checks of new notes
- *   (see noteCheck.ts), about 200 an hour and at most 2,000 a day.
+ *   (see model/noteCheck.ts), about 200 an hour and at most 2,000 a day.
  */
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
   submit_global: { kind: 'token bucket', rate: 60, period: HOUR },

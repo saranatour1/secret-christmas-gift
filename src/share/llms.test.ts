@@ -4,7 +4,7 @@ import {
   GIFTS_PER_DAY,
   NOTES_PER_DAY,
   NOTE_MAX_LENGTH,
-} from '../../convex/daily'
+} from '../../convex/lib/daily'
 import { llmsTxt } from './llms'
 
 describe('llms.txt', () => {

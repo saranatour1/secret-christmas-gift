@@ -1,9 +1,9 @@
 // Tests for the backend's plain functions: when days start, and choosing notes.
-// They live here, not in convex/, so Convex doesn't try to deploy them.
+// Convex doesn't deploy them: it skips files with more than one dot.
 import { describe, expect, it } from 'vite-plus/test'
 
-import { DAY, windowStart } from '../../convex/daily'
-import { RECENT_MAX, choose } from '../../convex/deck'
+import { DAY, windowStart } from '../lib/daily'
+import { RECENT_MAX, choose } from '../lib/deck'
 
 /** A repeatable stand-in for Math.random. */
 function seeded(seed: number) {

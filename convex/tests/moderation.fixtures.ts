@@ -1,8 +1,8 @@
 // Example notes for the AI check, with what it should decide. `lexicon` marks
-// notes the distress patterns catch on their own (convex/distress.ts), and
-// `injection` the ones the injection patterns catch (convex/verdict.ts).
+// notes the distress patterns catch on their own (lib/distress.ts), and
+// `injection` the ones the injection patterns catch (lib/verdict.ts).
 // The rest are left to the model.
-import type { Judgement, Verdict } from '../../convex/verdict'
+import type { Judgement, Verdict } from '../lib/verdict'
 
 export type Fixture = {
   group: string

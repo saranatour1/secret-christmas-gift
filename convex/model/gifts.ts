@@ -1,18 +1,23 @@
 import { ConvexError, v } from 'convex/values'
 
-import { mutation, query } from './_generated/server'
-import type { MutationCtx, QueryCtx } from './_generated/server'
-import type { Doc, Id } from './_generated/dataModel'
-import { NOTE_MAX_LENGTH } from './daily'
-import { choose } from './deck'
-import { dailyLimit, left, rateLimiter } from './limits'
-import { messages } from './messages'
-import { dealableFor, hasLink, isShareable, vReportReason } from './moderation'
+import { mutation, query } from '../_generated/server'
+import type { MutationCtx, QueryCtx } from '../_generated/server'
+import type { Doc, Id } from '../_generated/dataModel'
+import { NOTE_MAX_LENGTH } from '../lib/daily'
+import { choose } from '../lib/deck'
+import { dailyLimit, left, rateLimiter } from '../lib/limits'
+import { messages } from '../lib/messages'
+import {
+  dealableFor,
+  hasLink,
+  isShareable,
+  vReportReason,
+} from '../lib/moderation'
 import { comfortFor, submitNote } from './noteCheck'
-import { signalsDistress } from './distress'
-import { newSlug } from './slugs'
-import { visitorOf } from './users'
-import { clean } from './verdict'
+import { signalsDistress } from '../lib/distress'
+import { newSlug } from '../lib/slugs'
+import { visitorOf } from '../lib/sessions'
+import { clean } from '../lib/verdict'
 
 /** How many notes one gift open reads, at most per try. */
 const SAMPLE = 32
@@ -23,7 +28,8 @@ const UPGRADE_BATCH = 500
 
 /**
  * When the visitor's days start: their local midnight today, in milliseconds
- * since 1970. Who they are comes from their session: see users.ts.
+ * since 1970. Who they are comes from their session: see `visitorOf` in
+ * lib/sessions.ts.
  */
 const visitor = { localMidnight: v.number() }
 
@@ -31,7 +37,7 @@ const visitor = { localMidnight: v.number() }
  * Gifts and notes the visitor has left today, and how long until their next
  * gift when they have none left, in milliseconds.
  */
-export const today = query({
+const today = query({
   args: visitor,
   returns: v.object({
     giftsLeft: v.number(),
@@ -54,9 +60,9 @@ export const today = query({
  * Opens the visitor's next gift: a note from their own shuffled deck of every
  * note. Nothing repeats until they've seen them all. Counts toward their daily
  * limit, and toward the note's views. Over the limit, it throws the rate
- * limiter's error: see limits.ts.
+ * limiter's error: see lib/limits.ts.
  */
-export const openNext = mutation({
+const openNext = mutation({
   args: visitor,
   returns: v.object({
     kind: v.literal('note'),
@@ -82,7 +88,8 @@ export const openNext = mutation({
     await upgradeNotes(ctx)
 
     // A random sample of notes, less the visitor's own and ones voted down
-    // (see moderation.ts), then one they haven't had lately (see deck.ts).
+    // (see lib/moderation.ts), then one they haven't had lately (see
+    // lib/deck.ts).
     const deck = await deckOf(ctx, visitorId)
     let picked: ReturnType<typeof choose<Doc<'notes'>>>
     for (let i = 0; i < TRIES && !picked; i++) {
@@ -130,10 +137,10 @@ export const openNext = mutation({
  * approves it (see noteCheck.ts). Nobody sees who wrote it. Counts toward the
  * visitor's daily limit for notes, toward everyone's together, and toward
  * the AI check's budget. Over any of them, it throws the rate limiter's
- * error: see limits.ts. A note that reads as its writer struggling is never
+ * error: see lib/limits.ts. A note that reads as its writer struggling is never
  * saved or counted: the writer gets support and a kind note instead.
  */
-export const writeNote = mutation({
+const writeNote = mutation({
   args: { ...visitor, text: v.string() },
   returns: v.union(
     v.object({
@@ -223,7 +230,7 @@ export const writeNote = mutation({
  * Sets the visitor's vote on a note they've opened this round: 1 up, -1 down,
  * 0 to take it back. One vote per visitor per note.
  */
-export const vote = mutation({
+const vote = mutation({
   args: {
     noteId: v.id('notes'),
     value: v.union(v.literal(1), v.literal(0), v.literal(-1)),
@@ -258,7 +265,7 @@ export const vote = mutation({
  * decides. Reporting the same note again changes nothing. Counts toward the
  * visitor's daily reports; over that, it throws the rate limiter's error.
  */
-export const report = mutation({
+const report = mutation({
   args: { noteId: v.id('notes'), reason: vReportReason },
   returns: v.null(),
   handler: async (ctx, { noteId, reason }) => {
@@ -292,7 +299,7 @@ export const report = mutation({
  * The note at /n/<slug>, while it can be shared. Only a slug finds it: a
  * note's `_id` doesn't.
  */
-export const shared = query({
+const shared = query({
   args: { slug: v.string() },
   returns: v.union(v.object({ text: v.string() }), v.null()),
   handler: async (ctx, { slug }) => {
@@ -338,7 +345,7 @@ async function sampleNotes(ctx: QueryCtx) {
 }
 
 /**
- * Adds the sayings in messages.ts to the notes the first time a gift is
+ * Adds the sayings in lib/messages.ts to the notes the first time a gift is
  * opened, so there's always something to give.
  */
 async function addSayings(ctx: MutationCtx) {
@@ -371,3 +378,6 @@ async function upgradeNotes(ctx: MutationCtx) {
   for (const note of older)
     await ctx.db.patch(note._id, { rand: Math.random() })
 }
+
+/** The public functions, registered where api/gifts.ts re-exports them. */
+export const giftsApi = { today, openNext, writeNote, vote, report, shared }

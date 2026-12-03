@@ -2,12 +2,12 @@ import { ConvexError, v } from 'convex/values'
 import { setupConvexAuth } from '@convex-dev/auth/server'
 
 import { components, internal } from './_generated/api'
-import { rateLimiter } from './limits'
+import { rateLimiter } from './lib/limits'
 import {
   ACCESS_TOKEN_TTL,
   SESSION_IDLE_TIMEOUT,
   SESSION_MAX_LIFETIME,
-} from './sessions'
+} from './lib/sessions'
 
 const auth = setupConvexAuth({
   component: components.auth,
@@ -29,7 +29,7 @@ type Profile = Record<string, never>
 
 type Callbacks = Parameters<typeof auth.bindMethod<'anonymous', Profile>>[0]
 
-const createUser: Callbacks['createUser'] = internal.users.createAnonymous
+const createUser: Callbacks['createUser'] = internal.model.users.createAnonymous
 
 const { authMutation } = auth.bindMethod({ name: 'anonymous', createUser })
 

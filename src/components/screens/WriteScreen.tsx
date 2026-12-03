@@ -1,4 +1,4 @@
-import { NOTE_MAX_LENGTH } from '../../../convex/daily'
+import { NOTE_MAX_LENGTH } from '../../../convex/lib/daily'
 import { Button } from '../ui/Button'
 import { NoteField } from '../ui/NoteField'
 import type { GiftFlow } from '../useGiftFlow'

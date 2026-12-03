@@ -1,8 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { track } from '@databuddy/sdk'
 
-import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
-import type { ReportReason } from '../../convex/moderation'
+import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/lib/daily'
+import type { ReportReason } from '../../convex/lib/moderation'
 import {
   checkNote,
   openGift,

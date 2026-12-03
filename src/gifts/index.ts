@@ -1,12 +1,12 @@
 import { ConvexHttpClient } from 'convex/browser'
 import { isRateLimitError } from '@convex-dev/rate-limiter'
 
-import { api } from '../../convex/_generated/api'
+import { api } from '#/lib/api'
 import type { Id } from '../../convex/_generated/dataModel'
-import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/daily'
-import { messages } from '../../convex/messages'
-import type { ReportReason } from '../../convex/moderation'
-import type { Reason } from '../../convex/verdict'
+import { GIFTS_PER_DAY, NOTES_PER_DAY } from '../../convex/lib/daily'
+import { messages } from '../../convex/lib/messages'
+import type { ReportReason } from '../../convex/lib/moderation'
+import type { Reason } from '../../convex/lib/verdict'
 import { asVisitor } from '../session/client'
 
 /**

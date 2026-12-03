@@ -1,17 +1,17 @@
 // A person's say on the AI check, through the review functions reviewers run
-// from the Convex dashboard (convex/review.ts), against convex-test.
+// from the Convex dashboard (model/review.ts), against convex-test.
 import { convexTest } from 'convex-test'
 import authTest from '@convex-dev/auth/test'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api, internal } from '../../convex/_generated/api'
-import type { Id } from '../../convex/_generated/dataModel'
-import schema from '../../convex/schema'
-import type { Verdict } from '../../convex/verdict'
+import { api, internal } from '../_generated/api'
+import type { Id } from '../_generated/dataModel'
+import schema from '../schema'
+import type { Verdict } from '../lib/verdict'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 const KEY = 'worker-key'
 
 function setup() {
@@ -33,12 +33,12 @@ async function session(t: Backend) {
 /** Writes a note, and has the AI check end with `verdict`. */
 async function written(t: Backend, text: string, verdict: Verdict) {
   const writer = await session(t)
-  const sent = await writer.mutation(api.gifts.writeNote, {
+  const sent = await writer.mutation(api.api.gifts.writeNote, {
     localMidnight: 0,
     text,
   })
   if (!sent.ok || sent.status !== 'pending') throw new Error('Not pending')
-  await t.mutation(internal.noteCheck.checked, {
+  await t.mutation(internal.model.noteCheck.checked, {
     workId: 'work',
     context: { noteId: sent.noteId },
     result: { kind: 'success', returnValue: verdict },
@@ -61,7 +61,7 @@ async function dealt(t: Backend) {
   }
   const texts = new Set<string>()
   for (const reader of all) {
-    const opened = await reader.mutation(api.gifts.openNext, {
+    const opened = await reader.mutation(api.api.gifts.openNext, {
       localMidnight: 0,
     })
     texts.add(opened.text)
@@ -91,14 +91,16 @@ describe('the review queue', () => {
       status: 'needs_review',
       reasons: [],
     })
-    const queue = await t.query(internal.review.queue, {})
+    const queue = await t.query(internal.model.review.queue, {})
     expect(ids(queue.unsure)).toEqual([noteId])
     expect(await dealt(t)).not.toContain('You did your best today.')
 
-    await t.mutation(internal.review.approve, { noteId })
-    expect(ids((await t.query(internal.review.queue, {})).unsure)).toEqual([])
+    await t.mutation(internal.model.review.approve, { noteId })
+    expect(
+      ids((await t.query(internal.model.review.queue, {})).unsure),
+    ).toEqual([])
     expect(await dealt(t)).toContain('You did your best today.')
-    expect(await writer.query(api.noteCheck.status, { noteId })).toEqual({
+    expect(await writer.query(api.api.noteCheck.status, { noteId })).toEqual({
       status: 'approved',
     })
   })
@@ -109,10 +111,10 @@ describe('the review queue', () => {
       status: 'rejected',
       reasons: ['personal_details'],
     })
-    expect(ids((await t.query(internal.review.queue, {})).rejected)).toEqual([
-      noteId,
-    ])
-    await t.mutation(internal.review.approve, { noteId })
+    expect(
+      ids((await t.query(internal.model.review.queue, {})).rejected),
+    ).toEqual([noteId])
+    await t.mutation(internal.model.review.approve, { noteId })
     expect(await dealt(t)).toContain('Go hug your dog, he misses you.')
   })
 
@@ -122,10 +124,10 @@ describe('the review queue', () => {
       status: 'rejected',
       reasons: ['ad'],
     })
-    await t.mutation(internal.review.reject, { noteId })
-    const queue = await t.query(internal.review.queue, {})
+    await t.mutation(internal.model.review.reject, { noteId })
+    const queue = await t.query(internal.model.review.queue, {})
     expect(queue.rejected).toEqual([])
-    expect(await writer.query(api.noteCheck.status, { noteId })).toEqual({
+    expect(await writer.query(api.api.noteCheck.status, { noteId })).toEqual({
       status: 'rejected',
       reasons: ['ad'],
     })
@@ -138,7 +140,10 @@ describe('the review queue', () => {
       reasons: [],
     })
     expect(await dealt(t)).toContain('You are lovely.')
-    await t.mutation(internal.review.reject, { noteId, reasons: ['mean'] })
+    await t.mutation(internal.model.review.reject, {
+      noteId,
+      reasons: ['mean'],
+    })
     expect(await dealt(t)).not.toContain('You are lovely.')
   })
 
@@ -159,7 +164,7 @@ describe('the review queue', () => {
       reasons: [],
     })
     await expect(
-      t.mutation(internal.review.approve, { noteId }),
+      t.mutation(internal.model.review.approve, { noteId }),
     ).rejects.toThrow('their words weren’t kept')
   })
 })

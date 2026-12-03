@@ -5,12 +5,12 @@ import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api } from '../../convex/_generated/api'
-import { DAY } from '../../convex/daily'
-import { rateLimiter } from '../../convex/limits'
-import schema from '../../convex/schema'
+import { api } from '../_generated/api'
+import { DAY } from '../lib/daily'
+import { rateLimiter } from '../lib/limits'
+import schema from '../schema'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 const KEY = 'worker-key'
 const HOUR = 60 * 60 * 1000
 /** 00:00 on Dec 2 2026 in Tokyo, and 10:00 there, when the tests run. */
@@ -56,21 +56,21 @@ describe('draw_session', () => {
     const t = setup()
     const me = await visitor(t)
     for (let i = 0; i < 3; i++) {
-      await me.mutation(api.gifts.openNext, { localMidnight })
+      await me.mutation(api.api.gifts.openNext, { localMidnight })
     }
     const error = await me
-      .mutation(api.gifts.openNext, { localMidnight })
+      .mutation(api.api.gifts.openNext, { localMidnight })
       .catch((e: unknown) => e)
     expect(error).toMatchObject(limited('draw_session'))
     const { retryAfter } = (error as { data: { retryAfter: number } }).data
     expect(Math.abs(retryAfter - 14 * HOUR)).toBeLessThan(1000)
-    const today = await me.query(api.gifts.today, { localMidnight })
+    const today = await me.query(api.api.gifts.today, { localMidnight })
     expect(today.giftsLeft).toBe(0)
     expect(Math.abs(today.nextGiftIn - 14 * HOUR)).toBeLessThan(1000)
 
     vi.setSystemTime(tokyoMidnight + DAY + 1)
     const tomorrow = tokyoMidnight + DAY
-    const opened = await me.mutation(api.gifts.openNext, {
+    const opened = await me.mutation(api.api.gifts.openNext, {
       localMidnight: tomorrow,
     })
     expect(opened.giftsLeft).toBe(2)
@@ -80,10 +80,10 @@ describe('draw_session', () => {
     const t = setup()
     const me = await visitor(t)
     for (let i = 0; i < 3; i++) {
-      await me.mutation(api.gifts.openNext, { localMidnight })
+      await me.mutation(api.api.gifts.openNext, { localMidnight })
     }
     const someoneElse = await visitor(t)
-    const opened = await someoneElse.mutation(api.gifts.openNext, {
+    const opened = await someoneElse.mutation(api.api.gifts.openNext, {
       localMidnight,
     })
     expect(opened.giftsLeft).toBe(2)
@@ -94,16 +94,19 @@ describe('submit_session', () => {
   it('allows 3 notes a day, and notes that can’t be sent don’t count', async () => {
     const t = setup()
     const me = await visitor(t)
-    const empty = await me.mutation(api.gifts.writeNote, {
+    const empty = await me.mutation(api.api.gifts.writeNote, {
       localMidnight,
       text: '  ',
     })
     expect(empty).toEqual({ ok: false, reason: 'empty', notesLeft: 3 })
     for (let i = 0; i < 3; i++) {
-      await me.mutation(api.gifts.writeNote, { localMidnight, text: `Hi ${i}` })
+      await me.mutation(api.api.gifts.writeNote, {
+        localMidnight,
+        text: `Hi ${i}`,
+      })
     }
     await expect(
-      me.mutation(api.gifts.writeNote, { localMidnight, text: 'One more' }),
+      me.mutation(api.api.gifts.writeNote, { localMidnight, text: 'One more' }),
     ).rejects.toMatchObject(limited('submit_session'))
     const notes = await t.run((ctx) => ctx.db.query('notes').collect())
     expect(notes).toHaveLength(3)
@@ -119,14 +122,16 @@ describe('submit_global', () => {
       const spammer = await visitor(t)
       for (let i = 0; i < 3 && !error; i++) {
         try {
-          await spammer.mutation(api.gifts.writeNote, {
+          await spammer.mutation(api.api.gifts.writeNote, {
             localMidnight,
             text: `Spam ${sent}`,
           })
           sent++
         } catch (e) {
           error = e
-          const today = await spammer.query(api.gifts.today, { localMidnight })
+          const today = await spammer.query(api.api.gifts.today, {
+            localMidnight,
+          })
           expect(today.notesLeft).toBe(3 - i)
         }
       }
@@ -136,7 +141,7 @@ describe('submit_global', () => {
 
     vi.advanceTimersByTime(HOUR)
     const later = await visitor(t)
-    const ok = await later.mutation(api.gifts.writeNote, {
+    const ok = await later.mutation(api.api.gifts.writeNote, {
       localMidnight,
       text: 'Later',
     })

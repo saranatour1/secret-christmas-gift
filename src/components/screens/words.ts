@@ -1,6 +1,6 @@
 // What the page says, kept in one place so the screens read the same.
-import { NOTE_MAX_LENGTH } from '../../../convex/daily'
-import type { Reason } from '../../../convex/verdict'
+import { NOTE_MAX_LENGTH } from '../../../convex/lib/daily'
+import type { Reason } from '../../../convex/lib/verdict'
 import type { FlowState, SendProblem } from '../../gifts/flow'
 
 /** Why a note can't go out, as told to its writer. */

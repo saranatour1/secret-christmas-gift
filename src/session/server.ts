@@ -10,7 +10,7 @@ import {
 } from '@convex-dev/auth/ssr'
 import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 
-import { api } from '../../convex/_generated/api'
+import { authApi } from '#/lib/api'
 
 // The Worker's half of anonymous sessions. It starts a visitor's session,
 // passing Convex their IP address from Cloudflare, and refreshes it. The
@@ -28,7 +28,7 @@ function reply(status: number, extra: Record<string, unknown> = {}) {
 export const refresh = convexUrl
   ? refreshHandler({
       convexUrl,
-      refreshSession: api.auth.refreshSession,
+      refreshSession: authApi.refreshSession,
       cookieOptions,
     })
   : () => Promise.resolve(reply(503))
@@ -46,7 +46,7 @@ export async function start(request: Request) {
 
   try {
     const { tokens } = await new ConvexHttpClient(convexUrl).mutation(
-      api.auth.signInAnonymously,
+      authApi.signInAnonymously,
       {
         key,
         ip: request.headers.get('cf-connecting-ip') ?? undefined,

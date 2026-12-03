@@ -149,7 +149,7 @@ Paste the secrets only into the Convex dashboard. Never paste them into chat, Gi
    - Add `@convex-dev/auth`, pinned.
    - Register the core and the GitHub and Google components in `convex/convex.config.ts`, with `httpPrefix` `/oauth/github` and `/oauth/google`.
    - Add `convex/auth.config.ts` and `convex/auth.ts` (with `setupGithub`, `setupGoogle` and `allowedRedirectOrigins: [SITE_URL]`).
-   - Add a `users` table in `convex/schema.ts`, and `createUser` callbacks in `convex/users.ts`.
+   - Add a `users` table in `convex/schema.ts`, and `createUser` callbacks in `convex/model/users.ts`.
    - In the app, create the Convex client in the browser only, wrap the root route (`src/routes/__root.tsx`) in `ConvexAuthProvider`, and add "Continue with GitHub", "Continue with Google" and sign-out.
    - Test as far as the container allows.
 2. **Staging and production deploys from Cloudflare builds:**
