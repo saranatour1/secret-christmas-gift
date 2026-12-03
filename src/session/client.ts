@@ -9,6 +9,11 @@ import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 // the Worker's /auth routes (see session/server.ts). Convex Auth's client
 // keeps it and refreshes it from the session cookie; a visitor without a
 // session, or whose session ended, gets a new one.
+//
+// The token lasts an hour (see convex/sessions.ts) and is kept in
+// localStorage, so reloads and other tabs use it instead of each refreshing:
+// every refresh is a Worker request and a Convex mutation. The refresh token
+// never leaves its httpOnly cookie.
 
 /** Where the browser kept its random visitor ID, before sessions. */
 const LEGACY_KEY = 'secret-gift-visitor'
@@ -19,7 +24,7 @@ let pending: Promise<string | null> | undefined
 function client() {
   auth ??= new AuthClient({
     mode: 'ssr',
-    storage: new InMemoryStorage(),
+    storage: tokenStorage(),
     storageNamespace: 'secret-gift',
     authApi: {
       refreshSession: () => post('/auth/refresh'),
@@ -103,6 +108,18 @@ function isNoSession(error: unknown) {
     'kind' in error.data &&
     error.data.kind === 'NoSession'
   )
+}
+
+/** localStorage, or memory where the browser won't let the page write it. */
+function tokenStorage() {
+  try {
+    const local = window.localStorage
+    local.setItem(`${LEGACY_KEY}-probe`, '1')
+    local.removeItem(`${LEGACY_KEY}-probe`)
+    return local
+  } catch {
+    return new InMemoryStorage()
+  }
 }
 
 function legacyId() {
