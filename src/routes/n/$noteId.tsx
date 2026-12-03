@@ -1,6 +1,4 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { createIsomorphicFn } from '@tanstack/react-start'
-import { getRequestUrl } from '@tanstack/react-start/server'
 import { useState } from 'react'
 
 import { Garland } from '#/components/Garland'
@@ -9,13 +7,10 @@ import { sharedNote } from '#/gifts'
 import { pickBackground } from '#/gifts/backgrounds'
 import { CARD_HEIGHT, CARD_WIDTH } from '#/share/card'
 import { shareUrl } from '#/share/links'
+import { siteOrigin } from '#/share/origin'
 
 const SITE = 'Secret Christmas Gift'
 const TITLE = 'A note from a stranger'
-
-const siteOrigin = createIsomorphicFn()
-  .server(() => getRequestUrl().origin)
-  .client(() => window.location.origin)
 
 export const Route = createFileRoute('/n/$noteId')({
   loader: async ({ params }) => ({

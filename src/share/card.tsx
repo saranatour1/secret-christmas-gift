@@ -1,6 +1,9 @@
 export const CARD_WIDTH = 1200
 export const CARD_HEIGHT = 630
 
+/** What the site's own card says, for links to the home page. */
+export const SITE_TAGLINE = 'Someone left a small secret note for you.'
+
 const SNOW: ReadonlyArray<[number, number, number]> = [
   [60, 80, 6],
   [170, 520, 5],
