@@ -20,6 +20,7 @@ import type * as noteCheck from "../noteCheck.js";
 import type * as painter from "../painter.js";
 import type * as review from "../review.js";
 import type * as sessions from "../sessions.js";
+import type * as slugs from "../slugs.js";
 import type * as users from "../users.js";
 import type * as verdict from "../verdict.js";
 
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   painter: typeof painter;
   review: typeof review;
   sessions: typeof sessions;
+  slugs: typeof slugs;
   users: typeof users;
   verdict: typeof verdict;
 }>;

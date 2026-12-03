@@ -20,7 +20,7 @@ export function llmsTxt(origin: string) {
 - Notes are anonymous, up to ${NOTE_MAX_LENGTH} characters, and can't contain links. Nobody gets their own note.
 - An AI check reads every note before it's given out. A note that reads as its writer struggling is never given out: the writer gets support and a kind note instead.
 - Readers can vote a note up or down, or report it. A note voted down to ${HIDE_AT_SCORE} stops being given out, and so does one reported by ${PULL_AT_REPORTS} people, until a person reviews it.
-- A note with more up votes than down votes can be shared. It gets its own page at ${origin}/n/<note id>, and an image card at ${origin}/og/<note id>.
+- A note with more up votes than down votes can be shared. It gets its own page at ${origin}/n/<slug>, and an image card at ${origin}/og/<slug>.
 
 ## Pages
 

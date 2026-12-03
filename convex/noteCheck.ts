@@ -17,6 +17,7 @@ import {
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { messages } from './messages'
 import { HIDE_AT_SCORE } from './moderation'
+import { newSlug } from './slugs'
 import { visitorOf } from './users'
 import {
   JUDGES,
@@ -57,6 +58,7 @@ export async function submitNote(
     score: 0,
     status: 'pending',
     rand: Math.random(),
+    slug: await newSlug(ctx),
   })
   await queueCheck(ctx, noteId)
   return noteId

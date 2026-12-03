@@ -7,7 +7,7 @@ import { Button } from './ui/Button'
 
 export function ShareNote({ note }: { note: Note }) {
   const [copied, setCopied] = useState(false)
-  if (!note.id) return null
+  if (!note.slug) return null
   if (note.score <= 0) {
     return note.myVote === 0 ? (
       <p className="mt-2 text-sm leading-5 text-muted">
@@ -15,7 +15,7 @@ export function ShareNote({ note }: { note: Note }) {
       </p>
     ) : null
   }
-  const url = shareUrl(window.location.origin, note.id)
+  const url = shareUrl(window.location.origin, note.slug)
   const links = shareLinks(url)
   return (
     <div className="mt-3.5">

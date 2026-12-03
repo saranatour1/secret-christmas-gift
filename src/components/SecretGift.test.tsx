@@ -84,6 +84,7 @@ describe('an opened gift', () => {
       kind: 'note',
       note: {
         id: 'n1',
+        slug: 'Ab3dEf6hIj9k',
         text: 'Rest counts as progress too.',
         views: 3,
         score,
@@ -148,7 +149,7 @@ describe('an opened gift', () => {
   it('offers to share a note people voted up', async () => {
     const user = userEvent.setup()
     await openNote(user)
-    const page = `${window.location.origin}/n/n1`
+    const page = `${window.location.origin}/n/Ab3dEf6hIj9k`
     const x = new URL(
       screen.getByRole('link', { name: 'Share on X' }).getAttribute('href')!,
     )

@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vite-plus/test'
 import { SHARE_TEXT, shareLinks, shareUrl } from './links'
 
 describe('share links', () => {
-  const url = shareUrl('https://secrets.428.lol', 'abc123')
+  const url = shareUrl('https://secrets.428.lol', 'Ab3dEf6hIj9k')
 
   it('points at the note’s own page', () => {
-    expect(url).toBe('https://secrets.428.lol/n/abc123')
+    expect(url).toBe('https://secrets.428.lol/n/Ab3dEf6hIj9k')
   })
 
   it('opens a post on X with the text and the link', () => {
