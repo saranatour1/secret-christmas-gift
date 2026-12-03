@@ -1,12 +1,14 @@
 // Anonymous sessions, against the real Convex functions in convex-test.
 import { convexTest } from 'convex-test'
 import authTest from '@convex-dev/auth/test'
+import { decodeAccessToken } from '@convex-dev/auth/ssr'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { api } from '../../convex/_generated/api'
 import schema from '../../convex/schema'
 import {
+  ACCESS_TOKEN_TTL,
   SESSION_IDLE_TIMEOUT,
   SESSION_MAX_LIFETIME,
 } from '../../convex/sessions'
@@ -77,6 +79,13 @@ describe('starting a session', () => {
     expect(otherUser).not.toMatchObject({
       ipHash: (user as { ipHash: string }).ipHash,
     })
+  })
+
+  it('hands out access tokens that last an hour', async () => {
+    const t = setup()
+    const { tokens } = await start(t)
+    const { exp } = decodeAccessToken(tokens.accessToken)
+    expect(exp! * 1000 - Date.now()).toBeCloseTo(ACCESS_TOKEN_TTL * 1000, -4)
   })
 
   it('is refused without the Worker’s key', async () => {

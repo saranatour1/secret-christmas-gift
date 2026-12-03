@@ -3,7 +3,11 @@ import { setupConvexAuth } from '@convex-dev/auth/server'
 
 import { components, internal } from './_generated/api'
 import { rateLimiter } from './limits'
-import { SESSION_IDLE_TIMEOUT, SESSION_MAX_LIFETIME } from './sessions'
+import {
+  ACCESS_TOKEN_TTL,
+  SESSION_IDLE_TIMEOUT,
+  SESSION_MAX_LIFETIME,
+} from './sessions'
 import { returningUser } from './users'
 
 /**
@@ -11,11 +15,12 @@ import { returningUser } from './users'
  * mints them a session (see src/routes/auth), and the session's user is who
  * they are. A new session from an IP address that started one before goes to
  * the same user, so a visitor who clears their browser's data is still
- * themselves. Access tokens last a minute and are refreshed from an httpOnly
+ * themselves. Access tokens last an hour and are refreshed from an httpOnly
  * cookie; a session ends 30 days after it started, or after a week unused.
  */
 const auth = setupConvexAuth({
   component: components.auth,
+  accessTokenTtlSeconds: ACCESS_TOKEN_TTL,
   refreshInactivityTimeoutSeconds: SESSION_IDLE_TIMEOUT,
   sessionMaxLifetimeSeconds: SESSION_MAX_LIFETIME,
 })
