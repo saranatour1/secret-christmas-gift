@@ -2,8 +2,6 @@
 import { createMiddleware, createStart } from '@tanstack/react-start'
 import { trackAgents } from '@databuddy/sdk/agents'
 
-import { DATABUDDY_CLIENT_ID } from './analytics'
-
 /**
  * Tells Databuddy about visits from AI crawlers and agents, such as GPTBot
  * and ClaudeBot. They never run the page's JavaScript, so the tracker in
@@ -11,8 +9,8 @@ import { DATABUDDY_CLIENT_ID } from './analytics'
  * doesn't wait for Databuddy.
  */
 const aiTraffic = createMiddleware().server(async ({ request, next }) => {
-  const { waitUntil } = await import('cloudflare:workers')
-  waitUntil(trackAgents(request, { websiteId: DATABUDDY_CLIENT_ID }))
+  const { env, waitUntil } = await import('cloudflare:workers')
+  waitUntil(trackAgents(request, { websiteId: env.DATABUDDY_WEBSITE_ID }))
   return next()
 })
 

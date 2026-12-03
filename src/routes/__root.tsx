@@ -2,11 +2,23 @@ import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 import { DatabuddyProvider } from '@databuddy/sdk/react'
+import { createServerFn } from '@tanstack/react-start'
 
-import { DATABUDDY_CLIENT_ID } from '../analytics'
 import appCss from '../styles.css?url'
 
+/**
+ * The Databuddy website ID, from `vars` in wrangler.jsonc. The browser can't
+ * read the Worker's variables, so the page gets it from the server.
+ */
+const databuddyId = createServerFn().handler(async () => {
+  const { env } = await import('cloudflare:workers')
+  return env.DATABUDDY_WEBSITE_ID
+})
+
 export const Route = createRootRoute({
+  loader: () => databuddyId(),
+  // It never changes, so moving between pages doesn't ask the server again.
+  staleTime: Infinity,
   head: () => ({
     meta: [
       {
@@ -42,6 +54,7 @@ export const Route = createRootRoute({
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  const websiteId = Route.useLoaderData()
   return (
     <html lang="en">
       <head>
@@ -50,7 +63,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body>
         {children}
         <DatabuddyProvider
-          clientId={DATABUDDY_CLIENT_ID}
+          clientId={websiteId}
           autocapture={{ webVitals: true, errors: true, outgoingLinks: true }}
           // One page in the dashboard for every shared note, not one each.
           maskPaths={['/n/*']}
