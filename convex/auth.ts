@@ -9,16 +9,6 @@ import {
   SESSION_MAX_LIFETIME,
 } from './sessions'
 
-/**
- * Anonymous sessions. Visitors never sign in with anything: the site's Worker
- * mints them a session (see src/routes/auth), and the session's user is who
- * they are. Every new session is a new visitor, so people who share a
- * network, at work, at school or on a phone carrier, are each their own
- * visitor. Their IP address is only used, hashed, to limit how many sessions
- * one network starts (see limits.ts), and isn't stored with the visitor.
- * Access tokens last an hour and are refreshed from an httpOnly cookie; a
- * session ends 30 days after it started, or after a week unused.
- */
 const auth = setupConvexAuth({
   component: components.auth,
   accessTokenTtlSeconds: ACCESS_TOKEN_TTL,
@@ -33,9 +23,9 @@ export const { signOut, refreshSession, isAuthenticated } = auth
  * so this is the same method, bound to the core the documented way. Unlike
  * the package's, only the site's Worker can use it: it has to present
  * SESSION_MINT_KEY, which is how the visitor's network (CF-Connecting-IP)
- * reaches the rate limiter without the browser being able to choose it.
+ * reaches the session without the browser being able to choose it.
  */
-type Profile = { legacyVisitorId?: string }
+type Profile = Record<string, never>
 
 type Callbacks = Parameters<typeof auth.bindMethod<'anonymous', Profile>>[0]
 
@@ -57,10 +47,9 @@ export const signInAnonymously = authMutation({
   args: {
     key: v.string(),
     ip: v.optional(v.string()),
-    legacyVisitorId: v.optional(v.string()),
   },
   returns: signedIn,
-  handler: async (ctx, { key, ip, legacyVisitorId }) => {
+  handler: async (ctx, { key, ip }) => {
     const mintKey = process.env.SESSION_MINT_KEY
     const salt = process.env.IP_HASH_SALT
     if (!mintKey || !salt) {
@@ -84,17 +73,14 @@ export const signInAnonymously = authMutation({
     }
     await rateLimiter.limit(ctx, 'session_create', { throws: true })
     const tokens = await ctx.convexAuth.completeSignUp({
-      profile: { legacyVisitorId },
+      profile: {},
       authenticatedBy: components.auth,
     })
     return { status: 'complete' as const, tokens }
   },
 })
 
-/**
- * A keyed hash of the visitor's IP address, the rate limiter's key for their
- * network, so the address itself isn't stored.
- */
+/** A keyed hash of the visitor's IP address, so the address isn't stored. */
 async function hashIp(ip: string, salt: string) {
   const key = await crypto.subtle.importKey(
     'raw',

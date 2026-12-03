@@ -13,9 +13,9 @@ import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 import { api } from '../../convex/_generated/api'
 
 // The Worker's half of anonymous sessions. It starts a visitor's session,
-// passing Convex their IP address from Cloudflare for its per-network rate
-// limit, and refreshes it. The refresh token stays in an httpOnly cookie; the
-// page only ever holds the short-lived access token.
+// passing Convex their IP address from Cloudflare, and refreshes it. The
+// refresh token stays in an httpOnly cookie; the page only ever holds the
+// short-lived access token.
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined
 const cookieOptions = { secure: !import.meta.env.DEV }
@@ -33,12 +33,6 @@ export const refresh = convexUrl
     })
   : () => Promise.resolve(reply(503))
 
-/**
- * Starts a new anonymous session. The body may carry the random ID the
- * browser used before sessions, so Convex can give that visitor their deck
- * back: see convex/users.ts. While too many sessions are being started, it
- * replies 429 with the rate limiter's error as `limited`.
- */
 export async function start(request: Request) {
   const key = process.env.SESSION_MINT_KEY
   if (!convexUrl || !key) {
@@ -50,18 +44,12 @@ export async function start(request: Request) {
   }
   if (!isTrustedOrigin(request)) return reply(403)
 
-  const body: unknown = await request.json().catch(() => ({}))
-  const legacy =
-    typeof body === 'object' && body !== null && 'legacyVisitorId' in body
-      ? body.legacyVisitorId
-      : undefined
   try {
     const { tokens } = await new ConvexHttpClient(convexUrl).mutation(
       api.auth.signInAnonymously,
       {
         key,
         ip: request.headers.get('cf-connecting-ip') ?? undefined,
-        legacyVisitorId: typeof legacy === 'string' ? legacy : undefined,
       },
     )
     const cookies = httpCookies(request)

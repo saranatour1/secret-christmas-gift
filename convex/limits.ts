@@ -21,12 +21,6 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  * `dailyLimit`. The rate limiter keeps the window it started with for each
  * visitor, so a changed clock later can't move it.
  *
- * Per IP address (keyed on its hash, see auth.ts):
- * - `session_create_ip`: new sessions, 50 a day. Everyone on one network
- *   shares it, at work, at school or on a phone carrier, so it's high enough
- *   for them, and still keeps one machine from using up `session_create`
- *   for everyone.
- *
  * For everyone together:
  * - `submit_global`: notes sent by anyone, about 60 an hour, so a flood
  *   from many sessions still runs dry.

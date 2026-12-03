@@ -26,10 +26,7 @@ function setup() {
 
 type T = ReturnType<typeof setup>
 
-async function start(
-  t: T,
-  args: { ip?: string; legacyVisitorId?: string } = {},
-) {
+async function start(t: T, args: { ip?: string } = {}) {
   const { tokens } = await t.mutation(api.auth.signInAnonymously, {
     key: KEY,
     ...args,
@@ -215,8 +212,6 @@ describe('visitors who share a network', () => {
     const t = setup()
     const writer = await start(t, { ip: '203.0.113.7' })
     const reader = await start(t, { ip: '203.0.113.7' })
-    // One saying, which the reader has just had, so the note from their
-    // neighbor is the only one left to deal.
     await t.run(async (ctx) => {
       const saying = await ctx.db.insert('notes', {
         text: 'A saying',
@@ -239,84 +234,5 @@ describe('visitors who share a network', () => {
       localMidnight: localMidnight(),
     })
     expect(opened.text).toBe('From a desk nearby')
-  })
-
-  it('each get only their own deck from before sessions', async () => {
-    const t = setup()
-    await t.run((ctx) =>
-      ctx.db.insert('decks', { visitorId: 'old-browser-id', upcoming: [] }),
-    )
-    const { tokens } = await start(t, {
-      ip: '203.0.113.7',
-      legacyVisitorId: 'old-browser-id',
-    })
-    const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
-    expect(user).toMatchObject({ visitorId: 'old-browser-id' })
-    const neighbor = await start(t, { ip: '203.0.113.7' })
-    expect(neighbor.tokens.userId).not.toBe(tokens.userId)
-  })
-})
-
-describe('visitors from before sessions', () => {
-  async function legacyVisitor(t: T) {
-    return t.run(async (ctx) => {
-      const mine = await ctx.db.insert('notes', {
-        text: 'From before',
-        visitorId: 'old-browser-id',
-      })
-      const theirs = await ctx.db.insert('notes', {
-        text: 'A saying',
-        score: 1,
-      })
-      await ctx.db.insert('decks', {
-        visitorId: 'old-browser-id',
-        upcoming: [],
-        seen: [{ note: theirs }],
-        votes: { [theirs]: 1 },
-      })
-      return { mine, theirs }
-    })
-  }
-
-  it('keep their deck, votes and notes', async () => {
-    const t = setup()
-    const { theirs } = await legacyVisitor(t)
-    const { as } = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const saved = await as.mutation(api.gifts.vote, {
-      noteId: theirs,
-      value: 1,
-    })
-    expect(saved).toEqual({ score: 1, myVote: 1 })
-    for (let i = 0; i < 3; i++) {
-      const opened = await as.mutation(api.gifts.openNext, {
-        localMidnight: localMidnight(),
-      })
-      expect(opened.text).not.toBe('From before')
-    }
-  })
-
-  it('can claim an old ID only once, and only one that had a deck', async () => {
-    const t = setup()
-    await legacyVisitor(t)
-    const first = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const second = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const madeUp = await start(t, { legacyVisitorId: 'never-seen' })
-    const visitorIds = await t.run(async (ctx) =>
-      Promise.all(
-        [first, second, madeUp].map(
-          async ({ tokens }) =>
-            (
-              (await ctx.db.get(tokens.userId as never)) as {
-                visitorId: string
-              }
-            ).visitorId,
-        ),
-      ),
-    )
-    expect(visitorIds).toEqual([
-      'old-browser-id',
-      second.tokens.userId,
-      madeUp.tokens.userId,
-    ])
   })
 })

@@ -15,9 +15,6 @@ import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 // every refresh is a Worker request and a Convex mutation. The refresh token
 // never leaves its httpOnly cookie.
 
-/** Where the browser kept its random visitor ID, before sessions. */
-const LEGACY_KEY = 'secret-gift-visitor'
-
 let auth: AuthClient | undefined
 let pending: Promise<string | null> | undefined
 
@@ -74,12 +71,9 @@ async function freshToken() {
       forceRefreshToken: true,
     })
     if (refreshed) return refreshed
-    const started = await post('/auth/session', {
-      legacyVisitorId: legacyId(),
-    })
+    const started = await post('/auth/session')
     if (!started) return null
     await session.setSession(started)
-    forgetLegacyId()
     return started.accessToken
   } catch (error) {
     if (isRateLimitError(error)) throw error
@@ -114,26 +108,10 @@ function isNoSession(error: unknown) {
 function tokenStorage() {
   try {
     const local = window.localStorage
-    local.setItem(`${LEGACY_KEY}-probe`, '1')
-    local.removeItem(`${LEGACY_KEY}-probe`)
+    local.setItem('secret-gift-probe', '1')
+    local.removeItem('secret-gift-probe')
     return local
   } catch {
     return new InMemoryStorage()
-  }
-}
-
-function legacyId() {
-  try {
-    return localStorage.getItem(LEGACY_KEY) ?? undefined
-  } catch {
-    return undefined
-  }
-}
-
-function forgetLegacyId() {
-  try {
-    localStorage.removeItem(LEGACY_KEY)
-  } catch {
-    // Storage is blocked, so there's nothing to forget.
   }
 }
