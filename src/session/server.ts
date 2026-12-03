@@ -13,9 +13,9 @@ import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 import { api } from '../../convex/_generated/api'
 
 // The Worker's half of anonymous sessions. It starts a visitor's session,
-// passing Convex their IP address from Cloudflare, and refreshes it. The
-// refresh token stays in an httpOnly cookie; the page only ever holds the
-// short-lived access token.
+// passing Convex their IP address from Cloudflare for its per-network rate
+// limit, and refreshes it. The refresh token stays in an httpOnly cookie; the
+// page only ever holds the short-lived access token.
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined
 const cookieOptions = { secure: !import.meta.env.DEV }

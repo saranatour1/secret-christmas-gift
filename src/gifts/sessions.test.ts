@@ -63,22 +63,15 @@ describe('starting a session', () => {
     expect(today.giftsLeft).toBe(3)
   })
 
-  it('keeps a salted hash of the IP address, never the address', async () => {
+  it('keeps neither the IP address nor its hash with the visitor', async () => {
     const t = setup()
     const { tokens } = await start(t, { ip: '203.0.113.7' })
     const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
-    expect(user).toMatchObject({
-      ipHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-    })
-    expect(JSON.stringify(user)).not.toContain('203.0.113.7')
-    vi.stubEnv('IP_HASH_SALT', 'another salt')
-    const other = await start(t, { ip: '203.0.113.7' })
-    const otherUser = await t.run((ctx) =>
-      ctx.db.get(other.tokens.userId as never),
-    )
-    expect(otherUser).not.toMatchObject({
-      ipHash: (user as { ipHash: string }).ipHash,
-    })
+    expect(Object.keys(user as object).sort()).toEqual([
+      '_creationTime',
+      '_id',
+      'visitorId',
+    ])
   })
 
   it('hands out access tokens that last an hour', async () => {
@@ -206,33 +199,50 @@ describe('who is asking', () => {
   })
 })
 
-describe('visitors who clear their browser’s data', () => {
-  it('are known by their IP address, and keep their day', async () => {
-    const t = setup()
-    const before = await start(t, { ip: '203.0.113.7' })
-    const args = { localMidnight: localMidnight() }
-    await before.as.mutation(api.gifts.openNext, args)
-    const after = await start(t, { ip: '203.0.113.7' })
-    expect(after.tokens.userId).toBe(before.tokens.userId)
-    expect((await after.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
-    expect((await before.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
-    const users = await t.run((ctx) => ctx.db.query('users').collect())
-    expect(users).toHaveLength(1)
-  })
-
-  it('are someone new from another IP address, or without one', async () => {
+describe('visitors who share a network', () => {
+  it('are each their own visitor, with their own day', async () => {
     const t = setup()
     const one = await start(t, { ip: '203.0.113.7' })
-    const two = await start(t, { ip: '198.51.100.4' })
-    const three = await start(t)
-    const four = await start(t)
-    const ids = [one, two, three, four].map(({ tokens }) => tokens.userId)
-    expect(new Set(ids).size).toBe(4)
+    const two = await start(t, { ip: '203.0.113.7' })
+    expect(two.tokens.userId).not.toBe(one.tokens.userId)
+    const args = { localMidnight: localMidnight() }
+    await one.as.mutation(api.gifts.openNext, args)
+    expect((await one.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
+    expect((await two.as.query(api.gifts.today, args)).giftsLeft).toBe(3)
   })
 
-  it('still get their deck from before sessions back first', async () => {
+  it('can be dealt each other’s notes', async () => {
     const t = setup()
-    await start(t, { ip: '203.0.113.7' })
+    const writer = await start(t, { ip: '203.0.113.7' })
+    const reader = await start(t, { ip: '203.0.113.7' })
+    // One saying, which the reader has just had, so the note from their
+    // neighbor is the only one left to deal.
+    await t.run(async (ctx) => {
+      const saying = await ctx.db.insert('notes', {
+        text: 'A saying',
+        score: 0,
+        rand: 0.25,
+      })
+      await ctx.db.insert('notes', {
+        text: 'From a desk nearby',
+        visitorId: writer.tokens.userId,
+        status: 'approved',
+        score: 0,
+        rand: 0.5,
+      })
+      await ctx.db.insert('decks', {
+        visitorId: reader.tokens.userId,
+        recent: [saying],
+      })
+    })
+    const opened = await reader.as.mutation(api.gifts.openNext, {
+      localMidnight: localMidnight(),
+    })
+    expect(opened.text).toBe('From a desk nearby')
+  })
+
+  it('each get only their own deck from before sessions', async () => {
+    const t = setup()
     await t.run((ctx) =>
       ctx.db.insert('decks', { visitorId: 'old-browser-id', upcoming: [] }),
     )
@@ -242,8 +252,8 @@ describe('visitors who clear their browser’s data', () => {
     })
     const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
     expect(user).toMatchObject({ visitorId: 'old-browser-id' })
-    const again = await start(t, { ip: '203.0.113.7' })
-    expect(again.tokens.userId).toBe(tokens.userId)
+    const neighbor = await start(t, { ip: '203.0.113.7' })
+    expect(neighbor.tokens.userId).not.toBe(tokens.userId)
   })
 })
 
