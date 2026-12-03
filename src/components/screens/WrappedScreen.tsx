@@ -1,19 +1,28 @@
+import { GiftTag } from '../GiftTag'
 import { Present } from '../Present'
 import { Button } from '../ui/Button'
 import type { GiftFlow } from '../useGiftFlow'
-import { NETWORK_LIMIT, waitFor } from './words'
+import { NETWORK_LIMIT, leftToday, waitFor } from './words'
 
-/** The wrapped present, and the card under it. */
+/** The wrapped present with today's count tied on, and the card under it. */
 export function WrappedScreen({ flow }: { flow: GiftFlow }) {
   const { state, heading } = flow
   const problem = state.openProblem
   return (
     <>
-      <Present
-        opening={state.screen === 'opening'}
-        onOpen={flow.open}
-        onOpened={flow.opened}
-      />
+      <div className="relative self-center">
+        <Present
+          opening={state.screen === 'opening'}
+          onOpen={flow.open}
+          onOpened={flow.opened}
+        />
+        <GiftTag
+          live
+          className="pointer-events-none absolute top-[42%] left-[62%] rotate-[9deg] max-[359px]:left-[54%]"
+        >
+          {leftToday(state)}
+        </GiftTag>
+      </div>
       <section className="card flex items-center justify-between gap-3.5 py-[18px] pr-[18px] pl-5">
         <div className="min-w-0">
           <h1

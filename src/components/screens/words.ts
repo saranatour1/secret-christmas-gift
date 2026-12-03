@@ -48,7 +48,7 @@ export function waitFor(ms: number) {
   return h > 0 ? `${hours.format(h)} ${minutes.format(m)}` : minutes.format(m)
 }
 
-/** The tag on the scene print: notes left while writing, gifts otherwise. */
+/** The tag with today's count: notes left while writing, gifts otherwise. */
 export function leftToday(state: FlowState) {
   const { counts } = state
   return ['write', 'checking', 'sent', 'rejected'].includes(state.screen)

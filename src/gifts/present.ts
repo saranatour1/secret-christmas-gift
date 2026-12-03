@@ -6,7 +6,7 @@
 /** How long the opening plays, in milliseconds. */
 export const OPEN_MS = 1300
 
-/** The canvas's drawing size, in CSS pixels. */
+/** The canvas's drawing size. It's scaled to the size it's shown at. */
 const SIZE = 240
 const DEPTH: Vec = [0.42, -0.28]
 const ORIGIN: Vec = [42, 214]
@@ -219,12 +219,14 @@ export function drawPresent(canvas: HTMLCanvasElement, ribbon: string, t = 0) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const dpr = Math.min(3, window.devicePixelRatio || 1)
-  const px = Math.round(SIZE * dpr)
+  // Drawn at the size it's shown, so it's sharp at any size.
+  const scale = ((canvas.clientWidth || SIZE) / SIZE) * dpr
+  const px = Math.round(SIZE * scale)
   if (canvas.width !== px) {
     canvas.width = px
     canvas.height = px
   }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
   ctx.clearRect(0, 0, SIZE, SIZE)
 
   const wiggle =
