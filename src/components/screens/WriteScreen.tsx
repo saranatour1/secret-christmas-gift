@@ -45,7 +45,8 @@ export function WriteScreen({ flow }: { flow: GiftFlow }) {
         Write a note
       </h2>
       <p className="mt-1 text-[15px] leading-[22px] text-muted">
-        It goes to someone at random. No names, ever.
+        It goes to someone at random. No names, ever. Notes people vote up can
+        be shared publicly, on X or Reddit.
       </p>
       <NoteField
         value={state.draft}

@@ -198,6 +198,19 @@ describe('an opened gift', () => {
 })
 
 describe('writing a note', () => {
+  it('says, before anything is written, that notes people vote up can be shared', async () => {
+    const user = userEvent.setup()
+    render(<SecretGift />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Write a note' }),
+    )
+    expect(
+      screen.getByText(
+        /Notes people vote up can be shared publicly, on X or Reddit\./,
+      ),
+    ).toBeTruthy()
+  })
+
   it('keeps Send pending until the note is saved, then waits for the check', async () => {
     let saved: (sent: Sent) => void = () => {}
     gifts.writeNote.mockReturnValue(
