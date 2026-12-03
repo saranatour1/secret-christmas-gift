@@ -38,6 +38,16 @@ describe('VoteToggle', () => {
     expect(group.textContent).toContain('+2')
   })
 
+  it('shows a score of 0, and none below it', () => {
+    const { rerender } = render(
+      <VoteToggle vote={0} score={0} onVote={() => {}} />,
+    )
+    const group = screen.getByRole('group', { name: 'Rate this note' })
+    expect(group.textContent).toContain('Score 0')
+    rerender(<VoteToggle vote={-1} score={-2} onVote={() => {}} />)
+    expect(group.textContent).not.toMatch(/Score|\d/)
+  })
+
   it('votes up, takes it back, and switches to down', async () => {
     const onVote = vi.fn()
     const user = userEvent.setup()

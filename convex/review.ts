@@ -1,9 +1,10 @@
 // A person's say on the AI check (see noteCheck.ts) and on readers' reports
-// (see gifts.ts `report`). The AI decides the clear cases; a person decides
-// the notes it was unsure about, can overturn its rejections, and decides on
-// notes readers reported. Reviewers work in the Convex dashboard: these are
-// internal functions, so only people with access to the deployment can run
-// them.
+// and votes (see gifts.ts `report` and `vote`). The AI decides the clear
+// cases; a person decides the notes it was unsure about, can overturn its
+// rejections, decides on notes readers reported, and sees the notes readers
+// voted down until they stopped being given out. Reviewers work in the
+// Convex dashboard: these are internal functions, so only people with access
+// to the deployment can run them.
 //
 // 1. Run `review:queue` from the Functions page to see what's waiting.
 // 2. Run `review:approve` or `review:reject` with a note's `noteId`.
@@ -15,7 +16,7 @@ import { ConvexError, v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, internalQuery } from './_generated/server'
 import type { MutationCtx } from './_generated/server'
-import { PULL_AT_REPORTS, vReportReason } from './moderation'
+import { HIDE_AT_SCORE, PULL_AT_REPORTS, vReportReason } from './moderation'
 import { vReason } from './verdict'
 
 /** How many notes of each kind the queue shows at once. */
@@ -39,10 +40,21 @@ const vReported = v.object({
   pulled: v.boolean(),
 })
 
+const vVoted = v.object({
+  noteId: v.id('notes'),
+  text: v.string(),
+  writtenAt: v.number(),
+  /** Upvotes minus downvotes. */
+  score: v.number(),
+  /** How many times it's been opened. */
+  views: v.number(),
+})
+
 /**
  * What's waiting for a person: notes the AI was unsure about, oldest first;
- * notes the AI rejected that no person has looked at, newest first; and
- * notes readers reported, most reported first.
+ * notes the AI rejected that no person has looked at, newest first; notes
+ * readers reported, most reported first; and approved notes readers voted
+ * down to `HIDE_AT_SCORE`, so they're no longer given out, lowest score first.
  */
 export const queue = internalQuery({
   args: {},
@@ -50,6 +62,7 @@ export const queue = internalQuery({
     unsure: v.array(vQueued),
     rejected: v.array(vQueued),
     reported: v.array(vReported),
+    voted: v.array(vVoted),
   }),
   handler: async (ctx) => {
     const unsure = await ctx.db
@@ -67,6 +80,16 @@ export const queue = internalQuery({
       .withIndex('by_reports', (q) => q.gt('reports', 0))
       .order('desc')
       .take(QUEUE_SIZE)
+    // The lower bound leaves out notes with no score, which sort before
+    // every number. Only approved notes would otherwise be given out; the
+    // sayings have no status, and are given out whatever their score.
+    const voted = await ctx.db
+      .query('notes')
+      .withIndex('by_score', (q) =>
+        q.gte('score', -Infinity).lte('score', HIDE_AT_SCORE),
+      )
+      .filter((q) => q.eq(q.field('status'), 'approved'))
+      .take(QUEUE_SIZE)
     return {
       unsure: unsure.map(queued),
       rejected: rejected.map(queued),
@@ -81,6 +104,13 @@ export const queue = internalQuery({
           pulled: reports >= PULL_AT_REPORTS,
         }
       }),
+      voted: voted.map((note) => ({
+        noteId: note._id,
+        text: note.text,
+        writtenAt: note._creationTime,
+        score: note.score ?? 0,
+        views: note.views ?? 0,
+      })),
     }
   },
 })
@@ -88,7 +118,9 @@ export const queue = internalQuery({
 /**
  * Approves a note: it's given out from now on, and its reports are cleared.
  * Works on a note the AI was unsure about, one it rejected, one readers
- * reported, or one a person rejected before.
+ * reported, or one a person rejected before. Its score stays as it is, so a
+ * note voted down to `HIDE_AT_SCORE` is still not given out, and stays in the
+ * queue: reject it to take it out, or change its score in the Data page.
  */
 export const approve = internalMutation({
   args: { noteId: v.id('notes') },
