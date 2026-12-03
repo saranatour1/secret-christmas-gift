@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as AuthRefreshRouteImport } from './routes/auth/refresh'
 import { Route as AuthSessionRouteImport } from './routes/auth/session'
 import { Route as NNoteIdRouteImport } from './routes/n/$noteId'
@@ -19,6 +20,11 @@ import { Route as OgNoteIdRouteImport } from './routes/og/$noteId'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRefreshRoute = AuthRefreshRouteImport.update({
@@ -49,6 +55,7 @@ const OgNoteIdRoute = OgNoteIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/auth/refresh': typeof AuthRefreshRoute
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
@@ -57,6 +64,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/auth/refresh': typeof AuthRefreshRoute
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
@@ -66,6 +74,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/auth/refresh': typeof AuthRefreshRoute
   '/auth/session': typeof AuthSessionRoute
   '/n/$noteId': typeof NNoteIdRoute
@@ -76,6 +85,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/llms.txt'
     | '/auth/refresh'
     | '/auth/session'
     | '/n/$noteId'
@@ -84,6 +94,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/llms.txt'
     | '/auth/refresh'
     | '/auth/session'
     | '/n/$noteId'
@@ -92,6 +103,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/llms.txt'
     | '/auth/refresh'
     | '/auth/session'
     | '/n/$noteId'
@@ -101,6 +113,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   AuthRefreshRoute: typeof AuthRefreshRoute
   AuthSessionRoute: typeof AuthSessionRoute
   NNoteIdRoute: typeof NNoteIdRoute
@@ -115,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/refresh': {
@@ -157,6 +177,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   AuthRefreshRoute: AuthRefreshRoute,
   AuthSessionRoute: AuthSessionRoute,
   NNoteIdRoute: NNoteIdRoute,
