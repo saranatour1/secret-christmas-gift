@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { CARD_HEIGHT, CARD_WIDTH, textSize } from './card'
+import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  NOTE_HEADING,
+  SITE_TAGLINE,
+  ShareCard,
+  textSize,
+} from './card'
 import { emojiCode, renderCard } from './render'
 
 function bytes(path: string) {
@@ -26,8 +33,11 @@ const assets = {
 describe('the share card', () => {
   it('renders a PNG the size X and Reddit expect', async () => {
     const png = await renderCard(
-      'You are doing better than you think.',
-      'secrets.428.lol',
+      {
+        text: 'You are doing better than you think.',
+        host: 'secrets.428.lol',
+        heading: NOTE_HEADING,
+      },
       assets,
     )
     expect([...png.subarray(0, 8)]).toEqual([
@@ -40,11 +50,29 @@ describe('the share card', () => {
 
   it('renders the longest note a visitor can write', async () => {
     const png = await renderCard(
-      'x '.repeat(140).trim(),
-      'secrets.428.lol',
+      {
+        text: 'x '.repeat(140).trim(),
+        host: 'secrets.428.lol',
+        heading: NOTE_HEADING,
+      },
       assets,
     )
     expect(png.length).toBeGreaterThan(0)
+  })
+
+  it('renders the site’s own card, without a heading', async () => {
+    const png = await renderCard(
+      { text: SITE_TAGLINE, host: 'secrets.428.lol' },
+      assets,
+    )
+    expect(png.length).toBeGreaterThan(0)
+  })
+
+  it('shows a heading only when it has one', () => {
+    const card = (heading?: string) =>
+      JSON.stringify(ShareCard({ text: SITE_TAGLINE, host: 'h', heading }))
+    expect(card(NOTE_HEADING)).toContain(NOTE_HEADING)
+    expect(card()).not.toContain(NOTE_HEADING)
   })
 
   it('makes longer notes smaller', () => {

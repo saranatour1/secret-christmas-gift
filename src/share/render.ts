@@ -3,6 +3,7 @@ import type { SatoriOptions } from 'satori/standalone'
 import { Resvg, initWasm as initResvg } from '@resvg/resvg-wasm'
 
 import { CARD_HEIGHT, CARD_WIDTH, ShareCard } from './card'
+import type { Card } from './card'
 
 type Wasm = WebAssembly.Module | BufferSource
 
@@ -35,12 +36,11 @@ function init(assets: CardAssets) {
 }
 
 export async function renderCard(
-  text: string,
-  host: string,
+  card: Card,
   assets: CardAssets,
 ): Promise<Uint8Array<ArrayBuffer>> {
   await init(assets)
-  const svg = await satori(ShareCard({ text, host }), {
+  const svg = await satori(ShareCard(card), {
     width: CARD_WIDTH,
     height: CARD_HEIGHT,
     fonts: [

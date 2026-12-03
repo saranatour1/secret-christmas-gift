@@ -4,6 +4,12 @@ export const CARD_HEIGHT = 630
 /** What the site's own card says, for links to the home page. */
 export const SITE_TAGLINE = 'Someone left a small secret note for you.'
 
+/** The heading on a shared note's card. The site's own card has none. */
+export const NOTE_HEADING = 'A note from a stranger'
+
+/** What a card shows. The heading goes above the text, when there is one. */
+export type Card = { text: string; host: string; heading?: string }
+
 const SNOW: ReadonlyArray<[number, number, number]> = [
   [60, 80, 6],
   [170, 520, 5],
@@ -28,7 +34,7 @@ export function textSize(text: string) {
   return 36
 }
 
-export function ShareCard({ text, host }: { text: string; host: string }) {
+export function ShareCard({ text, host, heading }: Card) {
   return (
     <div
       style={{
@@ -92,12 +98,14 @@ export function ShareCard({ text, host }: { text: string; host: string }) {
             backgroundColor: '#fffaf0',
           }}
         >
-          <div style={{ fontSize: 26, fontWeight: 800, color: '#a63a2b' }}>
-            A note from a stranger
-          </div>
+          {heading ? (
+            <div style={{ fontSize: 26, fontWeight: 800, color: '#a63a2b' }}>
+              {heading}
+            </div>
+          ) : null}
           <div
             style={{
-              marginTop: 18,
+              marginTop: heading ? 18 : 0,
               fontFamily: 'Shantell Sans',
               fontSize: textSize(text),
               lineHeight: 1.35,
