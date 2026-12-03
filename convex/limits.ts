@@ -21,10 +21,6 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
  * `dailyLimit`. The rate limiter keeps the window it started with for each
  * visitor, so a changed clock later can't move it.
  *
- * Per IP address (keyed on its hash, see auth.ts):
- * - `session_create_ip`: new sessions, 5 a day, so clearing a browser's
- *   data over and over doesn't mint session after session.
- *
  * For everyone together:
  * - `submit_global`: notes sent by anyone, about 60 an hour, so a flood
  *   from many sessions still runs dry.
@@ -36,7 +32,7 @@ import { DAY, GIFTS_PER_DAY, NOTES_PER_DAY, windowStart } from './daily'
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
   submit_global: { kind: 'token bucket', rate: 60, period: HOUR },
   session_create: { kind: 'token bucket', rate: 300, period: HOUR },
-  session_create_ip: { kind: 'token bucket', rate: 5, period: DAY },
+  session_create_ip: { kind: 'token bucket', rate: 50, period: DAY },
   ai_check_global: { kind: 'token bucket', rate: 200, period: HOUR },
   ai_check_global_daily: { kind: 'fixed window', rate: 2000, period: DAY },
   report_session: { kind: 'token bucket', rate: 5, period: DAY },

@@ -26,10 +26,7 @@ function setup() {
 
 type T = ReturnType<typeof setup>
 
-async function start(
-  t: T,
-  args: { ip?: string; legacyVisitorId?: string } = {},
-) {
+async function start(t: T, args: { ip?: string } = {}) {
   const { tokens } = await t.mutation(api.auth.signInAnonymously, {
     key: KEY,
     ...args,
@@ -63,22 +60,15 @@ describe('starting a session', () => {
     expect(today.giftsLeft).toBe(3)
   })
 
-  it('keeps a salted hash of the IP address, never the address', async () => {
+  it('keeps neither the IP address nor its hash with the visitor', async () => {
     const t = setup()
     const { tokens } = await start(t, { ip: '203.0.113.7' })
     const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
-    expect(user).toMatchObject({
-      ipHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-    })
-    expect(JSON.stringify(user)).not.toContain('203.0.113.7')
-    vi.stubEnv('IP_HASH_SALT', 'another salt')
-    const other = await start(t, { ip: '203.0.113.7' })
-    const otherUser = await t.run((ctx) =>
-      ctx.db.get(other.tokens.userId as never),
-    )
-    expect(otherUser).not.toMatchObject({
-      ipHash: (user as { ipHash: string }).ipHash,
-    })
+    expect(Object.keys(user as object).sort()).toEqual([
+      '_creationTime',
+      '_id',
+      'visitorId',
+    ])
   })
 
   it('hands out access tokens that last an hour', async () => {
@@ -206,107 +196,43 @@ describe('who is asking', () => {
   })
 })
 
-describe('visitors who clear their browser’s data', () => {
-  it('are known by their IP address, and keep their day', async () => {
-    const t = setup()
-    const before = await start(t, { ip: '203.0.113.7' })
-    const args = { localMidnight: localMidnight() }
-    await before.as.mutation(api.gifts.openNext, args)
-    const after = await start(t, { ip: '203.0.113.7' })
-    expect(after.tokens.userId).toBe(before.tokens.userId)
-    expect((await after.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
-    expect((await before.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
-    const users = await t.run((ctx) => ctx.db.query('users').collect())
-    expect(users).toHaveLength(1)
-  })
-
-  it('are someone new from another IP address, or without one', async () => {
+describe('visitors who share a network', () => {
+  it('are each their own visitor, with their own day', async () => {
     const t = setup()
     const one = await start(t, { ip: '203.0.113.7' })
-    const two = await start(t, { ip: '198.51.100.4' })
-    const three = await start(t)
-    const four = await start(t)
-    const ids = [one, two, three, four].map(({ tokens }) => tokens.userId)
-    expect(new Set(ids).size).toBe(4)
+    const two = await start(t, { ip: '203.0.113.7' })
+    expect(two.tokens.userId).not.toBe(one.tokens.userId)
+    const args = { localMidnight: localMidnight() }
+    await one.as.mutation(api.gifts.openNext, args)
+    expect((await one.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
+    expect((await two.as.query(api.gifts.today, args)).giftsLeft).toBe(3)
   })
 
-  it('still get their deck from before sessions back first', async () => {
+  it('can be dealt each other’s notes', async () => {
     const t = setup()
-    await start(t, { ip: '203.0.113.7' })
-    await t.run((ctx) =>
-      ctx.db.insert('decks', { visitorId: 'old-browser-id', upcoming: [] }),
-    )
-    const { tokens } = await start(t, {
-      ip: '203.0.113.7',
-      legacyVisitorId: 'old-browser-id',
-    })
-    const user = await t.run((ctx) => ctx.db.get(tokens.userId as never))
-    expect(user).toMatchObject({ visitorId: 'old-browser-id' })
-    const again = await start(t, { ip: '203.0.113.7' })
-    expect(again.tokens.userId).toBe(tokens.userId)
-  })
-})
-
-describe('visitors from before sessions', () => {
-  async function legacyVisitor(t: T) {
-    return t.run(async (ctx) => {
-      const mine = await ctx.db.insert('notes', {
-        text: 'From before',
-        visitorId: 'old-browser-id',
-      })
-      const theirs = await ctx.db.insert('notes', {
+    const writer = await start(t, { ip: '203.0.113.7' })
+    const reader = await start(t, { ip: '203.0.113.7' })
+    await t.run(async (ctx) => {
+      const saying = await ctx.db.insert('notes', {
         text: 'A saying',
-        score: 1,
+        score: 0,
+        rand: 0.25,
+      })
+      await ctx.db.insert('notes', {
+        text: 'From a desk nearby',
+        visitorId: writer.tokens.userId,
+        status: 'approved',
+        score: 0,
+        rand: 0.5,
       })
       await ctx.db.insert('decks', {
-        visitorId: 'old-browser-id',
-        upcoming: [],
-        seen: [{ note: theirs }],
-        votes: { [theirs]: 1 },
+        visitorId: reader.tokens.userId,
+        recent: [saying],
       })
-      return { mine, theirs }
     })
-  }
-
-  it('keep their deck, votes and notes', async () => {
-    const t = setup()
-    const { theirs } = await legacyVisitor(t)
-    const { as } = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const saved = await as.mutation(api.gifts.vote, {
-      noteId: theirs,
-      value: 1,
+    const opened = await reader.as.mutation(api.gifts.openNext, {
+      localMidnight: localMidnight(),
     })
-    expect(saved).toEqual({ score: 1, myVote: 1 })
-    for (let i = 0; i < 3; i++) {
-      const opened = await as.mutation(api.gifts.openNext, {
-        localMidnight: localMidnight(),
-      })
-      expect(opened.text).not.toBe('From before')
-    }
-  })
-
-  it('can claim an old ID only once, and only one that had a deck', async () => {
-    const t = setup()
-    await legacyVisitor(t)
-    const first = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const second = await start(t, { legacyVisitorId: 'old-browser-id' })
-    const madeUp = await start(t, { legacyVisitorId: 'never-seen' })
-    const visitorIds = await t.run(async (ctx) =>
-      Promise.all(
-        [first, second, madeUp].map(
-          async ({ tokens }) =>
-            (
-              (await ctx.db.get(tokens.userId as never)) as {
-                visitorId: string
-              }
-            ).visitorId,
-        ),
-      ),
-    )
-    expect(visitorIds).toEqual([
-      'old-browser-id',
-      second.tokens.userId,
-      madeUp.tokens.userId,
-    ])
+    expect(opened.text).toBe('From a desk nearby')
   })
 })

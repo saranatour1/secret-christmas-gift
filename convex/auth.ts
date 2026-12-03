@@ -8,16 +8,7 @@ import {
   SESSION_IDLE_TIMEOUT,
   SESSION_MAX_LIFETIME,
 } from './sessions'
-import { returningUser } from './users'
 
-/**
- * Anonymous sessions. Visitors never sign in with anything: the site's Worker
- * mints them a session (see src/routes/auth), and the session's user is who
- * they are. A new session from an IP address that started one before goes to
- * the same user, so a visitor who clears their browser's data is still
- * themselves. Access tokens last an hour and are refreshed from an httpOnly
- * cookie; a session ends 30 days after it started, or after a week unused.
- */
 const auth = setupConvexAuth({
   component: components.auth,
   accessTokenTtlSeconds: ACCESS_TOKEN_TTL,
@@ -34,7 +25,7 @@ export const { signOut, refreshSession, isAuthenticated } = auth
  * SESSION_MINT_KEY, which is how the visitor's network (CF-Connecting-IP)
  * reaches the session without the browser being able to choose it.
  */
-type Profile = { ipHash?: string; legacyVisitorId?: string }
+type Profile = Record<string, never>
 
 type Callbacks = Parameters<typeof auth.bindMethod<'anonymous', Profile>>[0]
 
@@ -56,10 +47,9 @@ export const signInAnonymously = authMutation({
   args: {
     key: v.string(),
     ip: v.optional(v.string()),
-    legacyVisitorId: v.optional(v.string()),
   },
   returns: signedIn,
-  handler: async (ctx, { key, ip, legacyVisitorId }) => {
+  handler: async (ctx, { key, ip }) => {
     const mintKey = process.env.SESSION_MINT_KEY
     const salt = process.env.IP_HASH_SALT
     if (!mintKey || !salt) {
@@ -82,18 +72,10 @@ export const signInAnonymously = authMutation({
       })
     }
     await rateLimiter.limit(ctx, 'session_create', { throws: true })
-    const profile = { ipHash, legacyVisitorId }
-    const userId = await returningUser(ctx, profile)
-    const tokens = userId
-      ? await ctx.convexAuth.completeSignIn({
-          userId,
-          profile,
-          authenticatedBy: components.auth,
-        })
-      : await ctx.convexAuth.completeSignUp({
-          profile,
-          authenticatedBy: components.auth,
-        })
+    const tokens = await ctx.convexAuth.completeSignUp({
+      profile: {},
+      authenticatedBy: components.auth,
+    })
     return { status: 'complete' as const, tokens }
   },
 })
