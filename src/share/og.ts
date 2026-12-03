@@ -8,8 +8,8 @@ import hand from './fonts/ShantellSans-500.ttf.bin'
 import { loadEmoji, renderCard } from './render'
 
 /** A shared note's card, or 404 once the note isn't shared anymore. */
-export function ogImage(request: Request, noteId: string) {
-  return cardImage(request, () => sharedNote(noteId), NOTE_HEADING)
+export function ogImage(request: Request, slug: string) {
+  return cardImage(request, () => sharedNote(slug), NOTE_HEADING)
 }
 
 /** The site's own card, for links to the home page. */

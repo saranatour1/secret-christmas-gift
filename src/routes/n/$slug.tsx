@@ -12,9 +12,9 @@ import { siteOrigin } from '#/share/origin'
 const SITE = 'Secret Christmas Gift'
 const TITLE = 'A note from a stranger'
 
-export const Route = createFileRoute('/n/$noteId')({
+export const Route = createFileRoute('/n/$slug')({
   loader: async ({ params }) => ({
-    text: await sharedNote(params.noteId),
+    text: await sharedNote(params.slug),
     origin: siteOrigin(),
   }),
   head: ({ loaderData, params }) => {
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/n/$noteId')({
       }
     }
     const { text, origin } = loaderData
-    const image = `${origin}/og/${params.noteId}`
+    const image = `${origin}/og/${params.slug}`
     return {
       meta: [
         { title: `${TITLE} · ${SITE}` },
@@ -33,7 +33,7 @@ export const Route = createFileRoute('/n/$noteId')({
         { property: 'og:site_name', content: SITE },
         { property: 'og:title', content: TITLE },
         { property: 'og:description', content: text },
-        { property: 'og:url', content: shareUrl(origin, params.noteId) },
+        { property: 'og:url', content: shareUrl(origin, params.slug) },
         { property: 'og:image', content: image },
         { property: 'og:image:type', content: 'image/png' },
         { property: 'og:image:width', content: String(CARD_WIDTH) },

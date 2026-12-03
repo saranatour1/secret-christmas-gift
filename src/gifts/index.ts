@@ -9,9 +9,14 @@ import type { ReportReason } from '../../convex/moderation'
 import type { Reason } from '../../convex/verdict'
 import { asVisitor } from '../session/client'
 
-/** An opened note. Without Convex it has no `id`, so it can't be voted on. */
+/**
+ * An opened note. Without Convex it has no `id` or `slug`, so it can't be
+ * voted on or shared.
+ */
 export type Note = {
   id?: Id<'notes'>
+  /** Where it's shared: /n/<slug>. */
+  slug?: string
   text: string
   views?: number
   score: number
@@ -106,10 +111,11 @@ export async function openGift(): Promise<Opened> {
     const opened = await asThem(c, () =>
       c.mutation(api.gifts.openNext, visitor()),
     )
-    const { id, text, views, score, myVote, giftsLeft, nextGiftIn } = opened
+    const { id, slug, text, views, score, myVote, giftsLeft, nextGiftIn } =
+      opened
     return {
       kind: 'note',
-      note: { id, text, views, score, myVote },
+      note: { id, slug, text, views, score, myVote },
       giftsLeft,
       nextGiftAt: readyAt(nextGiftIn),
     }
@@ -207,12 +213,13 @@ function randomSaying(): Opened {
   }
 }
 
-export async function sharedNote(noteId: string) {
+/** The text of the note shared at /n/<slug>, or null when there's none. */
+export async function sharedNote(slug: string) {
   const url = import.meta.env.VITE_CONVEX_URL as string | undefined
   if (!url) return null
   try {
     const note = await new ConvexHttpClient(url).query(api.gifts.shared, {
-      noteId,
+      slug,
     })
     return note?.text ?? null
   } catch {

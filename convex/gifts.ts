@@ -10,6 +10,7 @@ import { messages } from './messages'
 import { dealableFor, hasLink, isShareable, vReportReason } from './moderation'
 import { comfortFor, submitNote } from './noteCheck'
 import { signalsDistress } from './distress'
+import { newSlug } from './slugs'
 import { visitorOf } from './users'
 import { clean } from './verdict'
 
@@ -60,6 +61,8 @@ export const openNext = mutation({
   returns: v.object({
     kind: v.literal('note'),
     id: v.id('notes'),
+    /** Where the note is shared: /n/<slug>. */
+    slug: v.string(),
     text: v.string(),
     views: v.number(),
     score: v.number(),
@@ -95,7 +98,9 @@ export const openNext = mutation({
     const { note, recent } = picked
 
     const views = (note.views ?? 0) + 1
-    await ctx.db.patch(note._id, { views })
+    // A note from before slugs gets one now, before anyone can share it.
+    const slug = note.slug ?? (await newSlug(ctx))
+    await ctx.db.patch(note._id, { views, slug })
     const remembered = recent as Array<Id<'notes'>>
     if (deck) {
       await ctx.db.patch(deck._id, {
@@ -109,6 +114,7 @@ export const openNext = mutation({
     return {
       kind: 'note' as const,
       id: note._id,
+      slug,
       text: note.text,
       views,
       score: note.score ?? 0,
@@ -282,12 +288,18 @@ export const report = mutation({
   },
 })
 
+/**
+ * The note at /n/<slug>, while it can be shared. Only a slug finds it: a
+ * note's `_id` doesn't.
+ */
 export const shared = query({
-  args: { noteId: v.string() },
+  args: { slug: v.string() },
   returns: v.union(v.object({ text: v.string() }), v.null()),
-  handler: async (ctx, { noteId }) => {
-    const id = ctx.db.normalizeId('notes', noteId)
-    const note = id ? await ctx.db.get(id) : null
+  handler: async (ctx, { slug }) => {
+    const note = await ctx.db
+      .query('notes')
+      .withIndex('by_slug', (q) => q.eq('slug', slug))
+      .unique()
     return note && isShareable(note) ? { text: note.text } : null
   },
 })
@@ -355,6 +367,7 @@ async function addSayings(ctx: MutationCtx) {
       views: 0,
       score: 0,
       rand: Math.random(),
+      slug: await newSlug(ctx),
     })
   }
 }

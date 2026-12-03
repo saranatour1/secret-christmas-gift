@@ -1,7 +1,8 @@
 export const SHARE_TEXT = 'A stranger left me a note for Christmas'
 
-export function shareUrl(origin: string, noteId: string) {
-  return `${origin}/n/${noteId}`
+/** A note's page, by its slug (see convex/slugs.ts), never its ID. */
+export function shareUrl(origin: string, slug: string) {
+  return `${origin}/n/${slug}`
 }
 
 export function shareLinks(url: string) {

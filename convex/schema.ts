@@ -65,8 +65,15 @@ export default defineSchema({
      */
     reports: v.optional(v.number()),
     reportReasons: v.optional(v.array(vReportReason)),
+    /**
+     * The note's random address when it's shared: /n/<slug>. See slugs.ts.
+     * Notes from before it get one the first time they're given out, which
+     * is before anyone can share them.
+     */
+    slug: v.optional(v.string()),
   })
     .index('by_status', ['status'])
+    .index('by_slug', ['slug'])
     .index('by_reports', ['reports'])
     .index('by_score', ['score'])
     .index('by_rand', ['rand'])
