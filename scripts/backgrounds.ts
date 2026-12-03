@@ -1,175 +1,153 @@
-// Makes the page backgrounds: realistic winter photos of cats, ducklings and
-// greenery. Each picture is generated on the Convex AI Gateway with the AI
-// SDK (see convex/pictures.ts), then Chromium's canvas crops it and encodes
-// a compact WebP into src/assets/backgrounds.
+// Makes the page background: a soft painting of a snowy winter night. Claude
+// Opus paints it as HTML and SVG on the Convex AI Gateway, with the AI SDK
+// (see convex/painter.ts), and the HTML is kept in scripts/backgrounds.
+// Chromium then draws that HTML into a canvas with HTML-in-Canvas
+// (drawElementImage), gives it a slight brush wobble and a paper texture, and
+// encodes a compact WebP into src/assets/backgrounds.
 //
-// Usage: vpx scripts/backgrounds.ts [--deployment <name>] [name ...]
+// Usage: vpx scripts/backgrounds.ts [--deployment <name>] [--repaint]
 //
-// With no names, it makes them all. It runs against your dev deployment, or
-// the one given with --deployment, which needs convex/pictures.ts pushed and
-// the AI Gateway on (a paid Convex plan). Every run gives new pictures, so
-// look at each one and make again any that came out wrong. To add one, add a
-// prompt to PICTURES, run this with its name, then add it to BACKGROUNDS in
-// src/gifts/backgrounds.ts with a position that keeps its subject in view.
+// When the HTML is already in scripts/backgrounds, it is drawn again from it,
+// which is free. --repaint asks Opus for a new painting, which runs against
+// your dev deployment, or the one given with --deployment, and needs
+// convex/painter.ts pushed and the AI Gateway on (a paid Convex plan). Every
+// painting comes out different, so look at it and paint again if it came out
+// wrong.
 //
-// Needs Playwright and its Chromium, which the app doesn't depend on. One way
-// to get them without adding a dependency:
+// Needs Playwright and a Chromium with HTML-in-Canvas, which the app doesn't
+// depend on. One way to get them without adding a dependency:
 //
 //   npm install -g playwright && npx playwright install chromium
 //   NODE_PATH="$(npm root -g)" vpx scripts/backgrounds.ts
 import { execFile } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-/** How every picture should look, after what's in it. */
-const STYLE =
-  'Realistic photograph, natural colors, soft natural light, shot on a ' +
-  'full-frame camera with a 50mm lens, shallow depth of field. The subject ' +
-  'is in the middle of the frame with calm, softly blurred space around it. ' +
-  'No text, no logos, no watermark, no people.'
+/** The painting's name, for its HTML and WebP files. */
+const NAME = 'winter-night'
 
-const PICTURES: Record<string, string> = {
-  holly:
-    'Close-up of holly branches with glossy dark green leaves and clusters ' +
-    'of bright red berries, dusted with fresh snow, on a winter morning.',
-  'snowy-pine':
-    'Close-up of evergreen pine branches heavy with fresh powdery snow, ' +
-    'with a few frosted pine cones, in pale blue morning light.',
-  'frosted-berries':
-    'Close-up of red rose hips on bare twigs covered in delicate white hoar ' +
-    'frost, low golden winter sun glowing behind them.',
-  'fireside-cat':
-    'A fluffy white and grey cat curled up asleep on a chunky knitted ' +
-    'blanket beside a glowing fireplace, warm Christmas tree lights out of ' +
-    'focus behind it, on a cozy winter evening.',
-  'window-cat':
-    'A ginger tabby cat lying in a patch of low winter sunlight on a wide ' +
-    'wooden windowsill, eyes half closed, frost at the edges of the window ' +
-    'panes and a snowy garden outside.',
-  'mountain-cat':
-    'A brown tabby cat seen from behind, sitting in fresh snow on a ' +
-    'hillside, looking out over a valley of snow-covered pine forest and ' +
-    'mountains in the late afternoon.',
-  'snow-kitten':
-    'A ginger kitten with big round eyes peeking over a soft bank of fresh ' +
-    'snow in a garden, a few snowflakes falling.',
-  'ornament-paw':
-    'A white cat reaching up with one paw to bat a red glass bauble hanging ' +
-    'from a decorated Christmas tree branch, warm fairy lights glowing out of ' +
-    'focus.',
-  'tree-kitten':
-    'A curious tabby kitten peeking out from between the branches of a ' +
-    'decorated Christmas tree, wide eyes, warm fairy lights and gold ' +
-    'ornaments around it.',
-  'snow-duckling':
-    'A fluffy yellow duckling standing on a light dusting of fresh snow, ' +
-    'snowflakes drifting down, photographed low to the ground.',
-  'santa-hat-duckling':
-    'A fluffy yellow duckling wearing a tiny knitted red Santa hat, sitting ' +
-    'on a cream wool blanket with warm Christmas lights glowing out of focus.',
-}
+/** The size Opus paints at, in CSS pixels. */
+const WIDTH = 1600
+const HEIGHT = 1000
 
-/** Every background's size: the model's own landscape size, so no upscaling. */
-const WIDTH = 1536
-const HEIGHT = 1024
-/** WebP quality. Photos behind the frosted card hide the compression well. */
-const QUALITY = 0.55
-/** How many pictures to generate at once. */
-const AT_ONCE = 4
+/**
+ * What the painting shows, and where. Phones show only a tall strip of it,
+ * placed by `position` in src/gifts/backgrounds.ts.
+ */
+const BRIEF = `The scene: cozy winter vibes, a quiet street on a snowy winter night, in heavy snowfall. An old street lamp stands at about x=440, its lantern at about y=170, casting a warm golden glow that lights up the falling snow around it in a big soft halo and spills onto the fresh snow below. The sky is a deep, hazy slate blue, turning warm amber near the lamp. On the right, from about x=1050, the dim shape of a house with snow on its roof and one or two softly lit windows, with pines and round bushes heavy with snow in front of it. A few bare branches frosted white at the left edge. Untouched snow on the street fills the lower third, softly lit, rising gently from left to right, with faint tyre tracks. Snow falls everywhere in three layers: large soft flakes up close, middle flakes and fine distant ones, thickest in the lamp's light.
+
+Colors: night blues from #26344a to #3e4f66, amber #e09a2a and butter #ffe7a8 for the light, cream #fffaf0 and oat #fff1d6 for the snow, cool blue-grey #9cb0c4 for the shadows in the snow, and wood brown #5b3a28 and pine green #2f4a40, both dimmed by the night.
+
+Where it's seen: on a laptop the whole painting shows, but cards cover the middle, from about x=560 to x=1040 and y=100 to y=950, so keep that area simple: sky, falling snow and the edge of the glow. A phone shows only a tall strip from about x=365 to x=830, mostly covered by cards as well, so the lamp and its halo near the top of that strip carry the mood there.`
+
+/** How much larger the WebP is than the painting, for a sharper picture. */
+const SCALE = 1.2
+/** WebP quality. Soft washes keep well at this. */
+const QUALITY = 0.75
 
 const args = process.argv.slice(2)
 const at = args.indexOf('--deployment')
-const deployment = at >= 0 ? args.splice(at, 2).slice(0, 2) : []
-const names = args.length ? args : Object.keys(PICTURES)
-const unknown = names.filter((name) => !(name in PICTURES))
-if (unknown.length) {
-  console.error(
-    `No background called ${unknown.join(', ')}. ` +
-      `There are: ${Object.keys(PICTURES).join(', ')}.`,
-  )
-  process.exit(1)
+const deployment = at >= 0 ? args.slice(at, at + 2) : []
+const repaint = args.includes('--repaint')
+
+const source = new URL(`backgrounds/${NAME}.html`, import.meta.url)
+if (repaint || !existsSync(source)) {
+  const html = (await convex('painter:paint', {
+    brief: BRIEF,
+    width: WIDTH,
+    height: HEIGHT,
+  })) as string
+  mkdirSync(new URL('backgrounds/', import.meta.url), { recursive: true })
+  writeFileSync(source, `${html}\n`)
+  console.log(`Painted ${fileURLToPath(source)}`)
 }
 
-const out = new URL('../src/assets/backgrounds/', import.meta.url)
 const browser = await loadChromium().launch()
 try {
-  const queue = [...names]
-  await Promise.all(
-    Array.from({ length: AT_ONCE }, async () => {
-      for (let name = queue.shift(); name; name = queue.shift()) {
-        await make(name)
-      }
-    }),
+  const webp = await draw(readFileSync(source, 'utf8'))
+  const file = fileURLToPath(
+    new URL(`../src/assets/backgrounds/${NAME}.webp`, import.meta.url),
   )
+  writeFileSync(file, webp)
+  console.log(`Made ${file} (${Math.round(webp.length / 1024)} KB)`)
 } finally {
   await browser.close()
 }
 
-/** Generates one background, crops and encodes it, and saves it. */
-async function make(name: string) {
-  const picture = (await convex('pictures:generate', {
-    prompt: `${PICTURES[name]} ${STYLE}`,
-    width: WIDTH,
-    height: HEIGHT,
-  })) as { storageId: string; url: string; mediaType: string }
-  const response = await fetch(picture.url)
-  if (!response.ok) throw new Error(`Couldn't download ${name}`)
-  const original = Buffer.from(await response.arrayBuffer())
-  await convex('pictures:forget', { storageId: picture.storageId })
-
+/**
+ * Draws the painting's HTML into a canvas with HTML-in-Canvas, and encodes
+ * it. The page can't run the painting's scripts or load anything, so the HTML
+ * only ever draws what is written in it.
+ */
+async function draw(painting: string): Promise<Buffer> {
+  const width = Math.round(WIDTH * SCALE)
+  const height = Math.round(HEIGHT * SCALE)
   const page = await browser.newPage()
   try {
-    await page.setContent('<!doctype html><body></body>')
-    const webp = await page.evaluate(
-      async ({ src, width, height, quality }) => {
-        const image = new Image()
-        image.src = src
-        await image.decode()
-        // Crops to fill width × height from the middle, like object-fit: cover.
-        const scale = Math.max(
-          width / image.naturalWidth,
-          height / image.naturalHeight,
+    await page.route('**/*', (route) => route.abort())
+    await page.setContent(`<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<body style="margin:0">
+<canvas id="canvas" width="${width}" height="${height}" content="drawable">
+  <div id="art" drawable style="position:relative;overflow:hidden;width:${WIDTH}px;height:${HEIGHT}px;zoom:${SCALE}">
+    <svg width="0" height="0" style="position:absolute">
+      <!-- Bends every edge a little, like a brush. -->
+      <filter id="wobble" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7"/>
+        <feDisplacementMap in="SourceGraphic" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </svg>
+    <!-- Slightly larger, so the wobble's ragged edge is cut off. -->
+    <div style="filter:url(#wobble);transform:scale(1.01)">${painting}</div>
+    <!-- Soft mottling, like paint soaking into paper. -->
+    <svg width="${WIDTH}" height="${HEIGHT}" style="position:absolute;inset:0;mix-blend-mode:multiply">
+      <filter id="paper" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="4" seed="2"/>
+        <feColorMatrix values="0.3 0 0 0 0.82  0.3 0 0 0 0.8  0.3 0 0 0 0.76  0 0 0 0 1"/>
+      </filter>
+      <rect width="100%" height="100%" filter="url(#paper)"/>
+    </svg>
+  </div>
+</canvas>`)
+    const base64 = await page.evaluate(async (quality) => {
+      const canvas = document.getElementById('canvas') as HTMLCanvasElement & {
+        requestPaint: () => void
+      }
+      const art = document.getElementById('art')!
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D & {
+        drawElementImage?: (element: Element, x: number, y: number) => void
+      }
+      const drawElementImage = context.drawElementImage?.bind(context)
+      if (!drawElementImage) {
+        throw new Error('This Chromium has no HTML-in-Canvas')
+      }
+      await new Promise<void>((done, fail) => {
+        canvas.addEventListener(
+          'paint',
+          () => {
+            try {
+              drawElementImage(art, 0, 0)
+              done()
+            } catch (error) {
+              fail(error)
+            }
+          },
+          { once: true },
         )
-        const w = width / scale
-        const h = height / scale
-        const canvas = document.createElement('canvas')
-        canvas.width = width
-        canvas.height = height
-        const context = canvas.getContext('2d')!
-        context.imageSmoothingQuality = 'high'
-        context.drawImage(
-          image,
-          (image.naturalWidth - w) / 2,
-          (image.naturalHeight - h) / 2,
-          w,
-          h,
-          0,
-          0,
-          width,
-          height,
-        )
-        const blob = await new Promise<Blob | null>((done) =>
-          canvas.toBlob(done, 'image/webp', quality),
-        )
-        const bytes = new Uint8Array(await blob!.arrayBuffer())
-        let binary = ''
-        for (let i = 0; i < bytes.length; i += 0x8000)
-          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-        return btoa(binary)
-      },
-      {
-        src: `data:${picture.mediaType};base64,${original.toString('base64')}`,
-        width: WIDTH,
-        height: HEIGHT,
-        quality: QUALITY,
-      },
-    )
-    const file = fileURLToPath(new URL(`${name}.webp`, out))
-    const encoded = Buffer.from(webp, 'base64')
-    writeFileSync(file, encoded)
-    console.log(`Made ${file} (${Math.round(encoded.length / 1024)} KB)`)
+        canvas.requestPaint()
+      })
+      const blob = await new Promise<Blob | null>((done) =>
+        canvas.toBlob(done, 'image/webp', quality),
+      )
+      const bytes = new Uint8Array(await blob!.arrayBuffer())
+      let binary = ''
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      return btoa(binary)
+    }, QUALITY)
+    return Buffer.from(base64, 'base64')
   } finally {
     await page.close()
   }
@@ -180,13 +158,17 @@ async function convex(name: string, input: object): Promise<unknown> {
   const { stdout } = await promisify(execFile)(
     'pnpm',
     ['exec', 'convex', 'run', ...deployment, name, JSON.stringify(input)],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   )
   // A function that returns null prints nothing.
   return stdout.trim() ? JSON.parse(stdout) : null
 }
 
 type Page = {
+  route: (
+    url: string,
+    handler: (route: { abort: () => Promise<void> }) => Promise<void>,
+  ) => Promise<void>
   setContent: (html: string) => Promise<void>
   evaluate: <T, A>(fn: (arg: A) => Promise<T>, arg: A) => Promise<T>
   close: () => Promise<void>

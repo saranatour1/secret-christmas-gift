@@ -263,6 +263,8 @@ const config = defineConfig({
       'convex/_generated/**',
       // Skills installed by `npx skills`, checked against skills-lock.json.
       '.agents/**',
+      // The painting exactly as Opus wrote it, for scripts/backgrounds.ts.
+      'scripts/backgrounds/*.html',
     ],
   },
   resolve: { tsconfigPaths: true },
