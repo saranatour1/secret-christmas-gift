@@ -1,24 +1,25 @@
 // Runs the AI check on new notes. A note is saved as pending, checked in the
 // background through a workpool with retries, and only an approved note is
-// given out (see moderation.ts). A check that keeps failing leaves the note
-// at needs_review for a person, never approved. The rules are in verdict.ts.
+// given out (see lib/moderation.ts). A check that keeps failing leaves the
+// note at needs_review for a person, never approved. The rules are in
+// lib/verdict.ts.
 import { Workpool, vOnCompleteValidator } from '@convex-dev/workpool'
 import { getServiceToken } from 'convex/server'
 import { ConvexError, v } from 'convex/values'
 
-import { components, internal } from './_generated/api'
-import type { Id } from './_generated/dataModel'
+import { components, internal } from '../_generated/api'
+import type { Id } from '../_generated/dataModel'
 import {
   internalAction,
   internalMutation,
   internalQuery,
   query,
-} from './_generated/server'
-import type { MutationCtx, QueryCtx } from './_generated/server'
-import { messages } from './messages'
-import { HIDE_AT_SCORE } from './moderation'
-import { newSlug } from './slugs'
-import { visitorOf } from './users'
+} from '../_generated/server'
+import type { MutationCtx, QueryCtx } from '../_generated/server'
+import { messages } from '../lib/messages'
+import { HIDE_AT_SCORE } from '../lib/moderation'
+import { newSlug } from '../lib/slugs'
+import { visitorOf } from '../lib/sessions'
 import {
   JUDGES,
   JUDGE_QUESTIONS,
@@ -26,8 +27,8 @@ import {
   decide,
   vReason,
   vVerdict,
-} from './verdict'
-import type { Judge, Judgement, Model, Verdict } from './verdict'
+} from '../lib/verdict'
+import type { Judge, Judgement, Model, Verdict } from '../lib/verdict'
 
 const GATEWAY = 'https://ai-gateway.convex.dev/v1/chat/completions'
 const DECISIONS = 'https://ai-gateway.convex.dev/alpha/decisions'
@@ -92,7 +93,7 @@ export async function comfortFor(
  * Where the writer's own note is, for the page to show. A note from a writer
  * who seems to be struggling comes with a kind note for them.
  */
-export const status = query({
+const status = query({
   args: { noteId: v.id('notes') },
   returns: v.union(
     v.object({
@@ -134,7 +135,7 @@ export const check = internalAction({
   returns: v.union(vVerdict, v.null()),
   handler: async (ctx, { noteId }): Promise<Verdict | null> => {
     const text: string | null = await ctx.runQuery(
-      internal.noteCheck.pendingText,
+      internal.model.noteCheck.pendingText,
       { noteId },
     )
     if (text === null) return null
@@ -179,7 +180,7 @@ export const checked = internalMutation({
 /**
  * Queues a check for notes written before checks existed. They aren't given
  * out until they pass. Run from the dashboard or with
- * `npx convex run noteCheck:checkOlderNotes` until it returns 0.
+ * `npx convex run model/noteCheck:checkOlderNotes` until it returns 0.
  */
 export const checkOlderNotes = internalMutation({
   args: {},
@@ -201,9 +202,9 @@ export const checkOlderNotes = internalMutation({
 function queueCheck(ctx: MutationCtx, noteId: Id<'notes'>) {
   return pool.enqueueAction(
     ctx,
-    internal.noteCheck.check,
+    internal.model.noteCheck.check,
     { noteId },
-    { onComplete: internal.noteCheck.checked, context: { noteId } },
+    { onComplete: internal.model.noteCheck.checked, context: { noteId } },
   )
 }
 
@@ -286,3 +287,6 @@ function seedOf(noteId: string) {
   for (const char of noteId) seed = (seed * 31 + char.charCodeAt(0)) | 0
   return seed
 }
+
+/** The public functions, registered where api/noteCheck.ts re-exports them. */
+export const noteCheckApi = { status }

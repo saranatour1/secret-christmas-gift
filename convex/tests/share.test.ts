@@ -4,11 +4,11 @@ import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api } from '../../convex/_generated/api'
-import { PULL_AT_REPORTS } from '../../convex/moderation'
-import schema from '../../convex/schema'
+import { api } from '../_generated/api'
+import { PULL_AT_REPORTS } from '../lib/moderation'
+import schema from '../schema'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 const SLUG = 'Ab3dEf6hIj9k'
 const KEY = 'worker-key'
 
@@ -38,7 +38,7 @@ describe('a shared note', () => {
       status: 'approved',
       score: 2,
     })
-    expect(await t.query(api.gifts.shared, { slug: SLUG })).toEqual({
+    expect(await t.query(api.api.gifts.shared, { slug: SLUG })).toEqual({
       text: 'You are doing great.',
     })
   })
@@ -59,18 +59,18 @@ describe('a shared note', () => {
     ],
   ])('shows nothing for a note that is %s', async (_, fields) => {
     const { t } = await noteWith(fields)
-    expect(await t.query(api.gifts.shared, { slug: SLUG })).toBeNull()
+    expect(await t.query(api.api.gifts.shared, { slug: SLUG })).toBeNull()
   })
 
   it('shows nothing for the note’s own ID', async () => {
     const { t, noteId } = await noteWith({ status: 'approved', score: 2 })
-    expect(await t.query(api.gifts.shared, { slug: noteId })).toBeNull()
+    expect(await t.query(api.api.gifts.shared, { slug: noteId })).toBeNull()
   })
 
   it('shows nothing for a slug that isn’t a note’s', async () => {
     const { t } = await noteWith({ score: 1 })
     for (const slug of ['', 'nonsense', SLUG.toLowerCase()]) {
-      expect(await t.query(api.gifts.shared, { slug })).toBeNull()
+      expect(await t.query(api.api.gifts.shared, { slug })).toBeNull()
     }
   })
 })
@@ -106,8 +106,8 @@ describe('a note’s slug', () => {
   it('is random, different for every note, and never its ID', async () => {
     const t = setup()
     const writer = await visitor(t)
-    await writer.mutation(api.gifts.openNext, { localMidnight: 0 })
-    await writer.mutation(api.gifts.writeNote, {
+    await writer.mutation(api.api.gifts.openNext, { localMidnight: 0 })
+    await writer.mutation(api.api.gifts.writeNote, {
       localMidnight: 0,
       text: 'You are doing great.',
     })
@@ -127,7 +127,7 @@ describe('a note’s slug', () => {
       ctx.db.insert('notes', { text: 'Rest counts.', rand: 0.5 }),
     )
     const reader = await visitor(t)
-    const opened = await reader.mutation(api.gifts.openNext, {
+    const opened = await reader.mutation(api.api.gifts.openNext, {
       localMidnight: 0,
     })
     expect(opened.id).toBe(noteId)

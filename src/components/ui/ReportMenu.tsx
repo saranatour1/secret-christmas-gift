@@ -8,7 +8,7 @@ import {
 } from '@ui-sdk/react/menu'
 import { useRef, useState } from 'react'
 
-import type { ReportReason } from '../../../convex/moderation'
+import type { ReportReason } from '../../../convex/lib/moderation'
 
 /** What a reader can say is wrong with a note, in the order shown. */
 const REASONS: Array<{ reason: ReportReason; label: string }> = [

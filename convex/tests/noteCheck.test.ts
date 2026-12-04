@@ -6,11 +6,11 @@ import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api, internal } from '../../convex/_generated/api'
-import type { Id } from '../../convex/_generated/dataModel'
-import schema from '../../convex/schema'
+import { api, internal } from '../_generated/api'
+import type { Id } from '../_generated/dataModel'
+import schema from '../schema'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 
 const KEY = 'worker-key'
 
@@ -44,12 +44,12 @@ const as = async (t: Backend, name: string) => {
 
 /** The writer's view of where their note is. */
 const checkOf = async (t: Backend, noteId: Id<'notes'>, name = 'writer') =>
-  (await as(t, name)).query(api.noteCheck.status, { noteId })
+  (await as(t, name)).query(api.api.noteCheck.status, { noteId })
 
 const write = async (t: Backend, text: string) => {
   const sent = await (
     await as(t, 'writer')
-  ).mutation(api.gifts.writeNote, { localMidnight: 0, text })
+  ).mutation(api.api.gifts.writeNote, { localMidnight: 0, text })
   if (!sent.ok || sent.status !== 'pending') throw new Error('Not pending')
   return sent.noteId
 }
@@ -58,7 +58,7 @@ const statusOf = (t: Backend, noteId: Id<'notes'>) =>
   t.run(async (ctx) => (await ctx.db.get(noteId))?.status)
 
 const finish = (t: Backend, noteId: Id<'notes'>, result: object) =>
-  t.mutation(internal.noteCheck.checked, {
+  t.mutation(internal.model.noteCheck.checked, {
     workId: 'work',
     context: { noteId },
     result,
@@ -111,7 +111,7 @@ const dealt = async (t: Backend) => {
   for (let i = 0; i < 150; i++) {
     const opened = await (
       await as(t, `reader-${i}`)
-    ).mutation(api.gifts.openNext, { localMidnight: 0 })
+    ).mutation(api.api.gifts.openNext, { localMidnight: 0 })
     texts.add(opened.text)
   }
   return texts
@@ -262,7 +262,7 @@ describe('the AI check', () => {
     const t = setup()
     const sent = await (
       await as(t, 'writer')
-    ).mutation(api.gifts.writeNote, {
+    ).mutation(api.api.gifts.writeNote, {
       localMidnight: 0,
       text: 'I want to die.',
     })
@@ -289,8 +289,12 @@ describe('the AI check', () => {
       ctx.db.insert('notes', { text: 'Old note', visitorId: 'old', score: 0 }),
     )
     expect(await dealt(t)).not.toContain('Old note')
-    expect(await t.mutation(internal.noteCheck.checkOlderNotes, {})).toBe(1)
+    expect(await t.mutation(internal.model.noteCheck.checkOlderNotes, {})).toBe(
+      1,
+    )
     expect(await statusOf(t, noteId)).toBe('pending')
-    expect(await t.mutation(internal.noteCheck.checkOlderNotes, {})).toBe(0)
+    expect(await t.mutation(internal.model.noteCheck.checkOlderNotes, {})).toBe(
+      0,
+    )
   })
 })

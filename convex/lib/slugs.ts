@@ -1,4 +1,4 @@
-import type { QueryCtx } from './_generated/server'
+import type { QueryCtx } from '../_generated/server'
 
 /** What a slug is made of: letters and digits only. */
 const ALPHABET =

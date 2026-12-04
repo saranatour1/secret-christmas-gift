@@ -1,5 +1,5 @@
-// Readers reporting notes (gifts.ts `report`) and voting them down (gifts.ts
-// `vote`), and both reaching the review queue (review.ts), against
+// Readers reporting notes (model/gifts.ts `report`) and voting them down
+// (`vote`), and both reaching the review queue (model/review.ts), against
 // convex-test.
 import { convexTest } from 'convex-test'
 import authTest from '@convex-dev/auth/test'
@@ -7,12 +7,12 @@ import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import workpoolTest from '@convex-dev/workpool/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api, internal } from '../../convex/_generated/api'
-import type { Id } from '../../convex/_generated/dataModel'
-import { HIDE_AT_SCORE } from '../../convex/moderation'
-import schema from '../../convex/schema'
+import { api, internal } from '../_generated/api'
+import type { Id } from '../_generated/dataModel'
+import { HIDE_AT_SCORE } from '../lib/moderation'
+import schema from '../schema'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 const KEY = 'worker-key'
 const TEXT = 'You are doing better than you think.'
 
@@ -39,12 +39,12 @@ type Session = Awaited<ReturnType<typeof session>>
 /** A note someone wrote, approved by the AI check. */
 async function approvedNote(t: Backend, text = TEXT) {
   const writer = await session(t)
-  const sent = await writer.as.mutation(api.gifts.writeNote, {
+  const sent = await writer.as.mutation(api.api.gifts.writeNote, {
     localMidnight: 0,
     text,
   })
   if (!sent.ok || sent.status !== 'pending') throw new Error('Not pending')
-  await t.mutation(internal.noteCheck.checked, {
+  await t.mutation(internal.model.noteCheck.checked, {
     workId: 'work',
     context: { noteId: sent.noteId },
     result: {
@@ -69,7 +69,7 @@ function report(
   noteId: Id<'notes'>,
   reason: 'mean' | 'personal_details' | 'spam' | 'other' = 'mean',
 ) {
-  return reader.as.mutation(api.gifts.report, { noteId, reason })
+  return reader.as.mutation(api.api.gifts.report, { noteId, reason })
 }
 
 const readers = new WeakMap<Backend, Array<Session>>()
@@ -87,7 +87,7 @@ async function dealt(t: Backend) {
   }
   const texts = new Set<string>()
   for (const reader of all) {
-    const opened = await reader.as.mutation(api.gifts.openNext, {
+    const opened = await reader.as.mutation(api.api.gifts.openNext, {
       localMidnight: 0,
     })
     texts.add(opened.text)
@@ -96,16 +96,16 @@ async function dealt(t: Backend) {
 }
 
 const reportedQueue = async (t: Backend) =>
-  (await t.query(internal.review.queue, {})).reported
+  (await t.query(internal.model.review.queue, {})).reported
 
 const votedQueue = async (t: Backend) =>
-  (await t.query(internal.review.queue, {})).voted
+  (await t.query(internal.model.review.queue, {})).voted
 
 /** `count` readers who have opened `noteId` each vote it down. */
 async function voteDown(t: Backend, noteId: Id<'notes'>, count: number) {
   for (let i = 0; i < count; i++) {
     const reader = await readerOf(t, noteId)
-    await reader.as.mutation(api.gifts.vote, { noteId, value: -1 })
+    await reader.as.mutation(api.api.gifts.vote, { noteId, value: -1 })
   }
 }
 
@@ -158,7 +158,7 @@ describe('reporting a note', () => {
       expect.objectContaining({ reports: 1, reportReasons: ['mean'] }),
     ])
     for (let i = 0; i < 3; i++) {
-      const opened = await reader.as.mutation(api.gifts.openNext, {
+      const opened = await reader.as.mutation(api.api.gifts.openNext, {
         localMidnight: 0,
       })
       expect(opened.id).not.toBe(noteId)
@@ -177,7 +177,7 @@ describe('reporting a note', () => {
   it('hides a built-in saying from its reporter, without queueing it', async () => {
     const t = setup()
     const reader = await session(t)
-    const saying = await reader.as.mutation(api.gifts.openNext, {
+    const saying = await reader.as.mutation(api.api.gifts.openNext, {
       localMidnight: 0,
     })
     await report(reader, saying.id)
@@ -195,7 +195,7 @@ describe('reporting a note', () => {
     await report(await readerOf(t, noteId), noteId)
     expect(await dealt(t)).not.toContain(TEXT)
 
-    await t.mutation(internal.review.approve, { noteId })
+    await t.mutation(internal.model.review.approve, { noteId })
     expect(await reportedQueue(t)).toEqual([])
     expect(await dealt(t)).toContain(TEXT)
   })
@@ -204,7 +204,10 @@ describe('reporting a note', () => {
     const t = setup()
     const noteId = await approvedNote(t)
     await report(await readerOf(t, noteId), noteId)
-    await t.mutation(internal.review.reject, { noteId, reasons: ['mean'] })
+    await t.mutation(internal.model.review.reject, {
+      noteId,
+      reasons: ['mean'],
+    })
     expect(await reportedQueue(t)).toEqual([])
     expect(await dealt(t)).not.toContain(TEXT)
   })
@@ -262,9 +265,12 @@ describe('voting a note down', () => {
     const noteId = await approvedNote(t)
     await voteDown(t, noteId, -HIDE_AT_SCORE)
 
-    await t.mutation(internal.review.approve, { noteId })
+    await t.mutation(internal.model.review.approve, { noteId })
     expect((await votedQueue(t)).map((n) => n.noteId)).toEqual([noteId])
-    await t.mutation(internal.review.reject, { noteId, reasons: ['mean'] })
+    await t.mutation(internal.model.review.reject, {
+      noteId,
+      reasons: ['mean'],
+    })
     expect(await votedQueue(t)).toEqual([])
   })
 })

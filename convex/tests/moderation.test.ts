@@ -1,5 +1,5 @@
 // Tests for the backend's moderation rules, which are plain functions.
-// They live here, not in convex/, so Convex doesn't try to deploy them.
+// Convex doesn't deploy them: it skips files with more than one dot.
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
@@ -8,7 +8,7 @@ import {
   dealableFor,
   hasLink,
   isShareable,
-} from '../../convex/moderation'
+} from '../lib/moderation'
 
 describe('hasLink', () => {
   it.each([

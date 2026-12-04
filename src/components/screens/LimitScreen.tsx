@@ -1,4 +1,4 @@
-import { GIFTS_PER_DAY } from '../../../convex/daily'
+import { GIFTS_PER_DAY } from '../../../convex/lib/daily'
 import { Button } from '../ui/Button'
 import type { GiftFlow } from '../useGiftFlow'
 import { Message } from './Message'

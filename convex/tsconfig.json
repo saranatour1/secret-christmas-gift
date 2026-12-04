@@ -23,5 +23,7 @@
     "noEmit": true
   },
   "include": ["./**/*"],
-  "exclude": ["./_generated"]
+  /* Tests aren't deployed. The root tsconfig, which `vp check` uses, checks
+   * them, so a test never blocks a deploy. */
+  "exclude": ["./_generated", "./tests"]
 }

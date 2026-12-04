@@ -1,6 +1,6 @@
 // Makes the page background: a soft painting of a snowy winter night. Claude
 // Opus paints it as HTML and SVG on the Convex AI Gateway, with the AI SDK
-// (see convex/painter.ts), and the HTML is kept in scripts/backgrounds.
+// (see convex/model/painter.ts), and the HTML is kept in scripts/backgrounds.
 // Chromium then draws that HTML into a canvas with HTML-in-Canvas
 // (drawElementImage), gives it a slight brush wobble and a paper texture, and
 // encodes a compact WebP into src/assets/backgrounds.
@@ -10,9 +10,9 @@
 // When the HTML is already in scripts/backgrounds, it is drawn again from it,
 // which is free. --repaint asks Opus for a new painting, which runs against
 // your dev deployment, or the one given with --deployment, and needs
-// convex/painter.ts pushed and the AI Gateway on (a paid Convex plan). Every
-// painting comes out different, so look at it and paint again if it came out
-// wrong.
+// convex/model/painter.ts pushed and the AI Gateway on (a paid Convex plan).
+// Every painting comes out different, so look at it and paint again if it
+// came out wrong.
 //
 // Needs Playwright and a Chromium with HTML-in-Canvas, which the app doesn't
 // depend on. One way to get them without adding a dependency:
@@ -54,7 +54,7 @@ const repaint = args.includes('--repaint')
 
 const source = new URL(`backgrounds/${NAME}.html`, import.meta.url)
 if (repaint || !existsSync(source)) {
-  const html = (await convex('painter:paint', {
+  const html = (await convex('model/painter:paint', {
     brief: BRIEF,
     width: WIDTH,
     height: HEIGHT,

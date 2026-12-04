@@ -1,8 +1,8 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
-import { vReportReason } from './moderation'
-import { vNoteStatus, vReason } from './verdict'
+import { vReportReason } from './lib/moderation'
+import { vNoteStatus, vReason } from './lib/verdict'
 
 /**
  * One card in a deck, from before decks kept only recent notes. Image and
@@ -25,9 +25,9 @@ export default defineSchema({
     storageId: v.id('_storage'),
     alt: v.string(),
   }),
-  // Kind notes. Nobody sees who wrote one. The sayings in messages.ts are
+  // Kind notes. Nobody sees who wrote one. The sayings in lib/messages.ts are
   // notes too. A note voted down far enough stops being given out (see
-  // moderation.ts); delete one from the dashboard to take it out for good.
+  // lib/moderation.ts); delete one from the dashboard to take it out for good.
   notes: defineTable({
     text: v.string(),
     /** How many times the note has been opened, by anyone. */
@@ -35,14 +35,14 @@ export default defineSchema({
     /** Upvotes minus downvotes. */
     score: v.optional(v.number()),
     /**
-     * The writer's visitor ID (see users), so they never get their own note.
-     * It's never shown. The sayings have none.
+     * The writer's visitor ID (see model/users.ts), so they never get their
+     * own note. It's never shown. The sayings have none.
      */
     visitorId: v.optional(v.string()),
     /**
-     * Where the AI check is: see noteCheck.ts. Only approved notes are given
-     * out. The sayings have none. Notes from before checks have none either,
-     * and wait for noteCheck:checkOlderNotes.
+     * Where the AI check is: see model/noteCheck.ts. Only approved notes are
+     * given out. The sayings have none. Notes from before checks have none
+     * either, and wait for model/noteCheck:checkOlderNotes.
      */
     status: v.optional(vNoteStatus),
     /** Why a rejected note was rejected. */
@@ -55,17 +55,18 @@ export default defineSchema({
     rand: v.optional(v.number()),
     /**
      * When a person last decided on the note, approving or rejecting it in
-     * the Convex dashboard (see review.ts). Unset while only the AI has.
+     * the Convex dashboard (see model/review.ts). Unset while only the AI has.
      */
     reviewedAt: v.optional(v.number()),
     /**
      * How many visitors have reported the note since a person last decided
-     * on it, and why. A note with any is in the review queue (see review.ts).
+     * on it, and why. A note with any is in the review queue (see
+     * model/review.ts).
      */
     reports: v.optional(v.number()),
     reportReasons: v.optional(v.array(vReportReason)),
     /**
-     * The note's random address when it's shared: /n/<slug>. See slugs.ts.
+     * The note's random address when it's shared: /n/<slug>. See lib/slugs.ts.
      * Notes from before it get one the first time they're given out, which
      * is before anyone can share them.
      */
@@ -82,7 +83,9 @@ export default defineSchema({
   // users). Their daily limits are kept by the rate limiter component.
   decks: defineTable({
     visitorId: v.string(),
-    /** Their latest notes, oldest first, at most RECENT_MAX (see deck.ts). */
+    /**
+     * Their latest notes, oldest first, at most RECENT_MAX (see lib/deck.ts).
+     */
     recent: v.optional(v.array(v.id('notes'))),
     /** This visitor's votes: 1 up, -1 down. */
     votes: v.optional(v.record(v.id('notes'), v.number())),

@@ -2,8 +2,8 @@ import {
   GIFTS_PER_DAY,
   NOTES_PER_DAY,
   NOTE_MAX_LENGTH,
-} from '../../convex/daily'
-import { HIDE_AT_SCORE, PULL_AT_REPORTS } from '../../convex/moderation'
+} from '../../convex/lib/daily'
+import { HIDE_AT_SCORE, PULL_AT_REPORTS } from '../../convex/lib/moderation'
 import { SITE_TAGLINE } from './card'
 
 /**

@@ -6,7 +6,7 @@ import { convexGateway } from '@convex-dev/ai-sdk-provider'
 import { streamText } from 'ai'
 import { v } from 'convex/values'
 
-import { internalAction } from './_generated/server'
+import { internalAction } from '../_generated/server'
 
 /** The model that paints, as a Convex AI Gateway model name. */
 export const PAINTER = 'anthropic/claude-opus-5.5'

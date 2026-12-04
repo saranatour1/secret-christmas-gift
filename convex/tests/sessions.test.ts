@@ -5,15 +5,15 @@ import { decodeAccessToken } from '@convex-dev/auth/ssr'
 import rateLimiterTest from '@convex-dev/rate-limiter/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { api } from '../../convex/_generated/api'
-import schema from '../../convex/schema'
+import { api } from '../_generated/api'
+import schema from '../schema'
 import {
   ACCESS_TOKEN_TTL,
   SESSION_IDLE_TIMEOUT,
   SESSION_MAX_LIFETIME,
-} from '../../convex/sessions'
+} from '../lib/sessions'
 
-const modules = import.meta.glob('../../convex/**/*.ts')
+const modules = import.meta.glob('../**/*.ts')
 const KEY = 'worker-key'
 const localMidnight = () => new Date().setHours(0, 0, 0, 0)
 
@@ -54,7 +54,7 @@ describe('starting a session', () => {
     const one = await start(t)
     const two = await start(t)
     expect(one.tokens.userId).not.toBe(two.tokens.userId)
-    const today = await one.as.query(api.gifts.today, {
+    const today = await one.as.query(api.api.gifts.today, {
       localMidnight: localMidnight(),
     })
     expect(today.giftsLeft).toBe(3)
@@ -105,18 +105,18 @@ describe('who is asking', () => {
   it('comes from the session, never from an argument', async () => {
     const t = setup()
     const args = { localMidnight: localMidnight() }
-    await expect(t.query(api.gifts.today, args)).rejects.toMatchObject(
-      noSession,
-    )
-    await expect(t.mutation(api.gifts.openNext, args)).rejects.toMatchObject(
+    await expect(t.query(api.api.gifts.today, args)).rejects.toMatchObject(
       noSession,
     )
     await expect(
-      t.mutation(api.gifts.writeNote, { ...args, text: 'Hello' }),
+      t.mutation(api.api.gifts.openNext, args),
+    ).rejects.toMatchObject(noSession)
+    await expect(
+      t.mutation(api.api.gifts.writeNote, { ...args, text: 'Hello' }),
     ).rejects.toMatchObject(noSession)
     const { as } = await start(t)
     await expect(
-      as.mutation(api.gifts.openNext, {
+      as.mutation(api.api.gifts.openNext, {
         ...args,
         visitorId: 'someone-else',
       } as never),
@@ -129,7 +129,7 @@ describe('who is asking', () => {
     const args = { localMidnight: localMidnight() }
     for (const subject of [tokens.userId, 'k57abc', 'anything']) {
       await expect(
-        t.withIdentity({ subject }).query(api.gifts.today, args),
+        t.withIdentity({ subject }).query(api.api.gifts.today, args),
       ).rejects.toMatchObject(noSession)
     }
   })
@@ -139,7 +139,7 @@ describe('who is asking', () => {
     const { tokens, as } = await start(t)
     const args = { localMidnight: localMidnight() }
     vi.advanceTimersByTime(SESSION_IDLE_TIMEOUT * 1000 + 1)
-    await expect(as.query(api.gifts.today, args)).rejects.toMatchObject(
+    await expect(as.query(api.api.gifts.today, args)).rejects.toMatchObject(
       noSession,
     )
     const refreshed = await t.mutation(api.auth.refreshSession, {
@@ -163,7 +163,7 @@ describe('who is asking', () => {
       as = t.withIdentity(authTest.sessionIdentity(tokens))
     }
     vi.advanceTimersByTime(day)
-    await expect(as.query(api.gifts.today, args)).rejects.toMatchObject(
+    await expect(as.query(api.api.gifts.today, args)).rejects.toMatchObject(
       noSession,
     )
     const refreshed = await t.mutation(api.auth.refreshSession, {
@@ -177,7 +177,7 @@ describe('who is asking', () => {
     const { tokens, as } = await start(t)
     await t.mutation(api.auth.signOut, { refreshToken: tokens.refreshToken })
     await expect(
-      as.query(api.gifts.today, { localMidnight: localMidnight() }),
+      as.query(api.api.gifts.today, { localMidnight: localMidnight() }),
     ).rejects.toMatchObject(noSession)
   })
 
@@ -185,14 +185,14 @@ describe('who is asking', () => {
     const t = setup()
     const { tokens, as } = await start(t)
     const args = { localMidnight: localMidnight() }
-    await as.mutation(api.gifts.openNext, args)
+    await as.mutation(api.api.gifts.openNext, args)
     vi.advanceTimersByTime(60 * 60 * 1000)
     const refreshed = await t.mutation(api.auth.refreshSession, {
       refreshToken: tokens.refreshToken,
     })
     if (refreshed.kind !== 'rotated') throw new Error('not refreshed')
     const again = t.withIdentity(authTest.sessionIdentity(refreshed.tokens))
-    expect((await again.query(api.gifts.today, args)).giftsLeft).toBe(2)
+    expect((await again.query(api.api.gifts.today, args)).giftsLeft).toBe(2)
   })
 })
 
@@ -203,9 +203,9 @@ describe('visitors who share a network', () => {
     const two = await start(t, { ip: '203.0.113.7' })
     expect(two.tokens.userId).not.toBe(one.tokens.userId)
     const args = { localMidnight: localMidnight() }
-    await one.as.mutation(api.gifts.openNext, args)
-    expect((await one.as.query(api.gifts.today, args)).giftsLeft).toBe(2)
-    expect((await two.as.query(api.gifts.today, args)).giftsLeft).toBe(3)
+    await one.as.mutation(api.api.gifts.openNext, args)
+    expect((await one.as.query(api.api.gifts.today, args)).giftsLeft).toBe(2)
+    expect((await two.as.query(api.api.gifts.today, args)).giftsLeft).toBe(3)
   })
 
   it('can be dealt each other’s notes', async () => {
@@ -230,7 +230,7 @@ describe('visitors who share a network', () => {
         recent: [saying],
       })
     })
-    const opened = await reader.as.mutation(api.gifts.openNext, {
+    const opened = await reader.as.mutation(api.api.gifts.openNext, {
       localMidnight: localMidnight(),
     })
     expect(opened.text).toBe('From a desk nearby')

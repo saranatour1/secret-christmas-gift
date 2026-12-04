@@ -10,7 +10,7 @@ import type { AuthSessionResponse } from '@convex-dev/auth/ssr'
 // keeps it and refreshes it from the session cookie; a visitor without a
 // session, or whose session ended, gets a new one.
 //
-// The token lasts an hour (see convex/sessions.ts) and is kept in
+// The token lasts an hour (see convex/lib/sessions.ts) and is kept in
 // localStorage, so reloads and other tabs use it instead of each refreshing:
 // every refresh is a Worker request and a Convex mutation. The refresh token
 // never leaves its httpOnly cookie.

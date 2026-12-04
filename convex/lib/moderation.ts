@@ -1,7 +1,7 @@
 // What keeps unkind notes out of people's gifts. Notes are anonymous and go
 // straight into strangers' decks, so the people who receive them have a say:
 // a note voted down far enough stops being given out, and so does one
-// reported by enough of them, until a person decides (see review.ts).
+// reported by enough of them, until a person decides (see model/review.ts).
 import { v } from 'convex/values'
 
 /** A note stops being given out once its score reaches this. */
@@ -30,7 +30,7 @@ export type DealableNote = {
   /** The writer's browser ID. The built-in sayings have none. */
   visitorId?: string
   score?: number
-  /** The AI check's verdict: see noteCheck.ts. */
+  /** The AI check's verdict: see model/noteCheck.ts. */
   status?: string
   /** How many visitors have reported it since a person last decided on it. */
   reports?: number

@@ -1,6 +1,6 @@
 // Choosing a visitor's next note. Gift opens read a small random sample of
-// the notes (see `sampleNotes` in gifts.ts) and pick from it here, so the cost
-// of opening a gift doesn't grow with the number of notes.
+// the notes (see `sampleNotes` in model/gifts.ts) and pick from it here, so
+// the cost of opening a gift doesn't grow with the number of notes.
 
 /** How many of their latest notes a visitor's deck remembers. */
 export const RECENT_MAX = 100

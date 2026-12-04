@@ -36,3 +36,7 @@ This project uses ui-sdk (`@ui-sdk/react` and `@ui-sdk/core`) for UI components.
 
 - Before using ui-sdk, follow the ui-sdk skill if it's installed, and read `node_modules/@ui-sdk/react/docs/llms.txt`.
 - To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
+
+# The Convex backend
+
+Start with `convex/README.md`: it maps every file in `convex/`, says where a new function goes, and how the app calls it. `convex/tests/layout.test.ts` fails when the layout or the map drift.
