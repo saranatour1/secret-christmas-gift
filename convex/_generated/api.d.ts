@@ -14,6 +14,7 @@ import type * as auth from "../auth.js";
 import type * as lib_daily from "../lib/daily.js";
 import type * as lib_deck from "../lib/deck.js";
 import type * as lib_distress from "../lib/distress.js";
+import type * as lib_kindNotes from "../lib/kindNotes.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_messages from "../lib/messages.js";
 import type * as lib_moderation from "../lib/moderation.js";
@@ -24,6 +25,7 @@ import type * as model_gifts from "../model/gifts.js";
 import type * as model_noteCheck from "../model/noteCheck.js";
 import type * as model_painter from "../model/painter.js";
 import type * as model_review from "../model/review.js";
+import type * as model_seed from "../model/seed.js";
 import type * as model_users from "../model/users.js";
 
 import type {
@@ -39,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   "lib/daily": typeof lib_daily;
   "lib/deck": typeof lib_deck;
   "lib/distress": typeof lib_distress;
+  "lib/kindNotes": typeof lib_kindNotes;
   "lib/limits": typeof lib_limits;
   "lib/messages": typeof lib_messages;
   "lib/moderation": typeof lib_moderation;
@@ -49,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   "model/noteCheck": typeof model_noteCheck;
   "model/painter": typeof model_painter;
   "model/review": typeof model_review;
+  "model/seed": typeof model_seed;
   "model/users": typeof model_users;
 }>;
 

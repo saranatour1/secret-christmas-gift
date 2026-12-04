@@ -85,6 +85,7 @@ reasons.
 | `model/review.ts`    | A person's say, from the dashboard: the review queue, approving and rejecting notes. Internal only.                              |
 | `model/painter.ts`   | Paints the page's background with Claude Opus, for `scripts/backgrounds.ts`. Internal only.                                      |
 | `model/users.ts`     | The user an anonymous sign-in creates. Internal only.                                                                            |
+| `model/seed.ts`      | `testRunInternal`: adds the kind notes in `lib/kindNotes.ts` as approved notes, for trying the app out. Internal only.           |
 
 ### lib/ (helpers, no functions)
 
@@ -93,6 +94,7 @@ reasons.
 | `lib/daily.ts`      | The daily limits and the longest note, shared with the page, and when a visitor's day starts.                 |
 | `lib/deck.ts`       | Choosing a visitor's next note without repeats (`choose`).                                                    |
 | `lib/distress.ts`   | Patterns that tell a writer is struggling, in English and Arabic (`signalsDistress`).                         |
+| `lib/kindNotes.ts`  | Kind notes in English and Arabic, for trying the app out (see `model/seed.ts`).                               |
 | `lib/limits.ts`     | Every rate limit (`rateLimiter`), and how many a visitor has left today (`left`).                             |
 | `lib/messages.ts`   | The built-in sayings, the first notes.                                                                        |
 | `lib/moderation.ts` | Which notes can be given out (`dealableFor`) or shared (`isShareable`), links in notes, and report reasons.   |
@@ -112,6 +114,7 @@ reasons.
 | `tests/noteCheck.test.ts`      | The AI check end to end, with the AI Gateway out of reach.           |
 | `tests/reports.test.ts`        | Reports and votes, and both reaching the review queue.               |
 | `tests/review.test.ts`         | The review functions reviewers run from the dashboard.               |
+| `tests/seed.test.ts`           | The kind notes meet a visitor note's rules, and `testRunInternal`.   |
 | `tests/sessions.test.ts`       | Anonymous sessions: starting one, who is asking, and ended sessions. |
 | `tests/share.test.ts`          | Which notes a share link shows, and their random slugs.              |
 | `tests/verdict.test.ts`        | The AI check's rules, with a fake model.                             |
